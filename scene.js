@@ -216,7 +216,7 @@ const SCENE = (() => {
     const P = slopeR.geometry.attributes.position; // taper to an arrow head
     for (let i = 7; i <= 12; i++) { const w = (12 - i) / 5 * 0.085; for (let s = 0; s < 2; s++) { P.array[(i * 2 + s) * 3] = p[i][0] + (s ? -dz : dz) * w; P.array[(i * 2 + s) * 3 + 2] = p[i][1] + (s ? dx : -dx) * w; } }
   }
-  function resize() { W = innerWidth; H = innerHeight; R.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); R.setSize(W, H, false); cam.aspect = W / H; cam.fov = W / H < 0.62 ? 54 : 46; cam.updateProjectionMatrix(); }
+  function resize() { W = innerWidth; H = canvas.clientHeight || innerHeight; R.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); R.setSize(W, H, false); cam.aspect = W / H; cam.fov = W / H < 0.62 ? 54 : 46; cam.updateProjectionMatrix(); }
   addEventListener('resize', resize); resize();
   const v3 = new T.Vector3(), ray = new T.Raycaster();
   function project(x, z, up = 0) { v3.set(x, gh(x, z) + up, z).project(cam); return { x: (v3.x + 1) / 2 * W, y: (1 - v3.y) / 2 * H, on: v3.z < 1 }; }

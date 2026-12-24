@@ -89,7 +89,7 @@ const TR = (() => {
     if (!noHole && Math.hypot(b.x - g.hole.x, b.z - g.hole.z) < HOLE_R) { b.st = 'cup'; b.y = BALL_R; b.vy = 0; }
     if (b.t > 40) b.st = 'stop';
   }
-  // Pegs, mugs and boards are thick line segments.
+  // Pegs, mugs and boards are thick line segments. The ball leaves them already rolling: if it kept its old spin it would skid and curl away on a flat green.
   function hitWalls(b, g) {
     for (const w of g.walls) {
       const dx = w.x2 - w.x1, dz = w.z2 - w.z1, l2 = dx * dx + dz * dz;
@@ -98,7 +98,7 @@ const TR = (() => {
       if (d >= m || d === 0) continue;
       nx /= d; nz /= d; b.x += nx * (m - d); b.z += nz * (m - d);
       const vn = b.vx * nx + b.vz * nz;
-      if (vn < 0) { b.vx -= (1 + w.e) * vn * nx; b.vz -= (1 + w.e) * vn * nz; b.hit = Math.max(b.hit, -vn); }
+      if (vn < 0) { b.vx -= (1 + w.e) * vn * nx; b.vz -= (1 + w.e) * vn * nz; b.wx = b.vx; b.wz = b.vz; b.hit = Math.max(b.hit, -vn); }
     }
   }
   // Over the hole the ball is in free fall, touching only the rim, the wall and the bottom of the cup.
@@ -230,7 +230,7 @@ const TR = (() => {
 
   /* ---------- trick shots ---------- */
   const peg = (x, z, r = 0.005, kind = 'tee') => ({ x1: x, z1: z, x2: x, z2: z, r, e: 0.4, kind });
-  const board = (x1, z1, x2, z2) => ({ x1, z1, x2, z2, r: 0.05, e: 0.72, kind: 'board' });
+  const board = (x1, z1, x2, z2) => ({ x1, z1, x2, z2, r: 0.05, e: 0.6, kind: 'board' });
   const TRICKS = [
     { name: 'The tee gate', tip: 'A gate not much wider than the ball. Start it on line.', x: 0, z: -1.5, gates: [[0.45, 0.075]], g: { tilt: [0.012, 0], hole: { x: 0, z: 1.5 }, look: 1 } },
     { name: 'The big swinger', tip: 'The whole green leans one way. Aim miles wide and let it come back.', x: 0, z: -2.6, g: { tilt: [-0.045, 0.004], stimp: 11, hole: { x: 0, z: 2.6 }, look: 2 } },
@@ -243,7 +243,7 @@ const TR = (() => {
     { name: 'The boomerang', tip: 'The hole is behind you. Send it up the bank and wait.', x: 0, z: -0.6, aim0: 0, limit: 1, g: { tiers: [{ x: 0, z: 1.9, nx: 0, nz: 1, h: 0.8, w: 1.4 }], bumps: [{ x: 1.8, z: 1, s: 1.2, a: 0.05 }], stimp: 11.5, hole: { x: 0, z: -2 }, look: 0 } },
     { name: 'The bomb', tip: 'Seventy feet, up a tier, into a saucer. Holing it is showing off.', x: -1.5, z: -10.6, g: { base: 13.5, shape: [[2, 0.05, 3.1]], tilt: [0.01, 0.004], tiers: [{ x: 0, z: 1, nx: 0.2, nz: 0.98, h: 0.28, w: 1.8 }], bumps: [{ x: 1, z: 10.6, s: 1.7, a: -0.1 }, { x: 3, z: -5, s: 3, a: 0.1 }], stimp: 10, hole: { x: 1, z: 10.6 }, look: 1 } }
   ];
-  const TRICK_LINES = { 5: [0.15, 2.8], 6: [1.188, 4.96], 7: [0.48, 2.68], 8: [0.228, 2.68] }; // lines the solver cannot find by itself: [angle, speed]
+  const TRICK_LINES = { 5: [0.15, 2.8], 6: [0.978, 3.6], 7: [0.48, 2.68], 8: [0.228, 2.68] }; // lines the solver cannot find by itself: [angle, speed]
   function buildTrick(i) {
     const t = TRICKS[i], g = blankGreen(JSON.parse(JSON.stringify(t.g))); g.seed = 500 + i;
     const L = TRICK_LINES[i], best = L ? { ang: L[0], v0: L[1], off: 0 } : solve(g, t.x, t.z);

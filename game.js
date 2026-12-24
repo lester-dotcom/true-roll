@@ -191,7 +191,7 @@
       if (d < track.min) { track.min = d; track.side = dx * track.dirZ - dz * track.dirX; } if (along > P.D - 0.03) track.through = 1;
       if (++trackN % 6 === 0 && B.st === 'roll') track.path.push([B.x, B.z]);
       if (B.st === 'cup' && B.y < -0.01 && !track.cup) { track.cup = 1; sCup(); }
-      if (B.hit) { if (B.st === 'roll' || B.lip) sKnock(B.hit); B.hit = 0; }
+      if (B.hit) { if (B.st === 'roll' || B.lip) sKnock(B.hit); B.hit = 0; track.path.push([B.x, B.z]); }
     }
     if (trackN % 4 < 2) SCENE.traceR.set(track.path.slice(-690), 0.008, (i, n) => 0.12 + 0.5 * i / n);
     track.through2 = (track.through2 || 0) + dt; SCENE.setPutter(TR.newBall(P.x, P.z), aim, -Math.min(0.25, track.through2 * 1.2) * Math.min(1, track.pull / 120), track.through2 < 0.5);
@@ -401,7 +401,7 @@
     if (phase === 'menu') camOrbit({ x: P.green.hole.x, z: P.green.hole.z, a: now * 0.06, d: portrait() ? 9 : 5.2, h: portrait() ? 2 : 1.5, up: portrait() ? -2.1 : 0.4 });
     else if (phase === 'read' || phase === 'line') camOrbit(orbit); else if (phase === 'putt') camPutt(); else { if (phase === 'roll') roll(dt); if (phase !== 'putt') camRoll(); }
     moveCam(dt); SCENE.render(dt);
-    if (fx && !$('feel').hidden) { const p = SCENE.project(fx.x, fx.z, 0.1); $('feel').style.left = clamp(p.x, 70, SCENE.size()[0] - 70) + 'px'; $('feel').style.top = p.y + 'px'; }
+    if (fx && !$('feel').hidden) { const p = SCENE.project(fx.x, fx.z, 0.1); $('feel').style.transform = `translate3d(${Math.round(clamp(p.x, 70, SCENE.size()[0] - 70))}px,${Math.round(p.y)}px,0) translate(-50%,-135%)`; }
     if (phase === 'putt') { const y = ballY(); $('gauge').style.top = y + 'px'; $('aimText').style.top = y + 26 + 'px'; }
     requestAnimationFrame(frame);
   }

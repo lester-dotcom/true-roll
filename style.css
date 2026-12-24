@@ -9,6 +9,8 @@
 html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 body{margin:0;background:#2f6a37;color:var(--ink);font:500 16px/1.4 Barlow,system-ui,sans-serif;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
 #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+/* On an iPhone home screen app the page is measured short by the status bar, which left a plain strip under the green. */
+@media (display-mode:standalone){#view{bottom:auto;height:max(100%,100vh)}}
 button{font:700 17px/1.1 Barlow,sans-serif;color:var(--ink);background:var(--paper);border:0;border-radius:6px;min-height:46px;padding:0 16px;cursor:pointer;touch-action:manipulation}
 button:focus-visible{outline:3px solid #ffd23e;outline-offset:2px}
 button:active{transform:translateY(1px)}
@@ -46,7 +48,7 @@ h1 span+span i{background-color:var(--red)}
 .views button[aria-pressed=true]{background:#ffd23e}
 .go,#hud .go,.card .go{background:var(--red);color:#fff;min-height:54px;font-size:20px}
 .ghost{justify-self:center;background:#0e2a19cc;color:#fff;font-size:15px}
-#feel{position:absolute;transform:translate(-50%,-135%);background:var(--deep);color:#fff;border-radius:6px;padding:5px 11px;font-weight:700;font-size:16px;white-space:nowrap}
+#feel{position:absolute;left:0;top:0;will-change:transform;background:var(--deep);color:#fff;border-radius:6px;padding:5px 11px;font-weight:700;font-size:16px;white-space:nowrap}
 #aimText{position:absolute;left:50%;transform:translateX(-50%);color:#fff;font-weight:700;font-size:17px;text-shadow:0 1px 3px #000c;white-space:nowrap}
 #gauge{position:absolute;right:10px;width:44px;height:320px;overflow:visible}
 #result{position:absolute;left:12px;right:12px;bottom:calc(14px + env(safe-area-inset-bottom));max-width:480px;margin:auto;background:var(--paper);border-radius:8px;padding:14px 16px 16px;box-shadow:0 0 0 4px var(--deep),0 10px 30px #0006;pointer-events:auto}
