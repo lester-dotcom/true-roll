@@ -71,6 +71,7 @@ h1 span+span i{background-color:var(--red)}
 @media(max-height:620px){.board{padding:12px}.row{min-height:46px}h1{font-size:34px}h1 i{width:29px;height:40px}.sub{margin:0 0 6px}.chips.lv{margin:8px 0 4px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #gauge .mt{font:700 24px 'Barlow Condensed',sans-serif;fill:#fff;paint-order:stroke;stroke:#0009;stroke-width:4px}
+#gauge .lm{font-size:18px;fill:#ffd23e}
 .card p b{font-size:20px}
 .lbh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px}.lbh b{font-size:26px}.lbh .chips{margin:0}
 .lb{width:100%;border-collapse:collapse;margin:6px 0 0}.lb td,.lb th{padding:7px 4px;border-top:2px solid var(--line);text-align:right;font-weight:600}.lb th{border:0;font-size:13px;color:#3d5a47;padding:2px 4px}.lb :is(td,th):nth-child(2){text-align:left;width:60%;overflow-wrap:anywhere}.lb td:first-child{text-align:left}

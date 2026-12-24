@@ -15,11 +15,11 @@
   const today = () => dayKey(new Date()), yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dayKey(d); };
 
   /* ---------- levels ---------- */
-  // Each level lists the help it gives. meter: the backswing gauge, how far it rolls on the flat, and a notch at your last stroke. last: the line of your last putt on this green.
+  // Each level lists the help it gives. meter: the backswing gauge, how far it rolls on the flat, and a notch at your last stroke (without it, only a mark for your last stroke). last: the line of your last putt on this green.
   const LEVELS = {
     easy: { name: 'Easy', meter: true, last: true, note: 'Power meter, and a shadow line of your last putt.' },
-    normal: { name: 'Normal', meter: false, last: true, note: 'A shadow line of your last putt. Pace is all feel.' },
-    pro: { name: 'Pro', meter: false, last: false, note: 'No meter, no shadow line. Just you and the green.' }
+    normal: { name: 'Normal', meter: false, last: true, note: 'A shadow line of your last putt, and a mark for how far back you went.' },
+    pro: { name: 'Pro', meter: false, last: false, note: 'No meter, no shadow line. Just a mark for your last backswing.' }
   };
   const DAILY = 'normal'; // everyone plays Today's five on the same level
   // A scored round keeps the level it started on, so every score on a card was made with the same help.
@@ -120,7 +120,7 @@
   // Aiming and stroking are separate steps, so each has the whole screen and one can never be taken for the other.
   function enterPutt(to = 'aim') {
     phase = 'putt'; aiming = to === 'aim'; hold = 0; stroke = null; g0 = null; setGrid(false); SCENE.feet(null); fx = null;
-    show(level().meter && !aiming ? ['puttBar', 'gauge', 'aimText'] : ['puttBar', 'aimText']); $('toStroke').hidden = $('toRead').hidden = !aiming; $('toAim').hidden = aiming;
+    show(!aiming ? ['puttBar', 'gauge', 'aimText'] : ['puttBar', 'aimText']); $('toStroke').hidden = $('toRead').hidden = !aiming; $('toAim').hidden = aiming;
     say(aiming ? 'Drag anywhere to aim, then set your line.' : S.stroke === 'true' ? 'Line set. Draw back anywhere, then stroke up through the ball.' : 'Line set. Pull back anywhere and let go.'); aimAt(aim); gauge();
   }
   function aimAt(a) {
@@ -138,6 +138,10 @@
   const scale = () => Math.max(1, 300 / Math.max(120, SCENE.size()[1] - ballY() - 12));
   function gauge() {
     const k = 1 / scale(), cur = stroke ? stroke.pull : 0; let s = '';
+    if (!level().meter) { // no scale, no distances: just how far back the last stroke went, and where the putter is now
+      if (lastPull) { const y = Math.min(lastPull, 330) * k; s = `<path d="M40 0V${y}" stroke="#fff" stroke-width="2" opacity=".45"/><path d="M32 0H42" stroke="#fff" stroke-width="3" opacity=".85"/><path d="M26 ${y}H42" stroke="#ffd23e" stroke-width="5"/><text x="20" y="${y + 6}" text-anchor="end" class="mt lm">Last</text>`; if (cur > 2) s += `<circle cx="40" cy="${Math.min(cur, 330) * k}" r="7" fill="#fff" stroke="#0009" stroke-width="1.5"/>`; }
+      $('gauge').innerHTML = s; return;
+    }
     for (let i = 0; i <= 7; i++) { const y = i * 40 * k; s += `<path d="M${i % 2 ? 30 : 22} ${y}H40" stroke="#fff" stroke-width="${i % 2 ? 2 : 3}" opacity=".85"/>`; }
     { // flag: the stroke that would just reach the hole if the green were flat
       const need = Math.min(330, TR.flatStrike(P.green.stimp, P.D) / PACE) * k;
