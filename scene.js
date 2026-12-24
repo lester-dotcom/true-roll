@@ -9,7 +9,13 @@ const SCENE = (() => {
   const LOOKS = [
     { sun: [-0.72, 0.42, 0.55], lit: 0xfff4d6, top: 0x3f8fd0, low: 0xd5ebf2, grass: 0x4f9a3c, rough: 0x3a7431 },
     { sun: [0.8, 0.3, -0.52], lit: 0xffdca0, top: 0x5a8fc4, low: 0xffe3b5, grass: 0x5b9a37, rough: 0x4a7030 },
-    { sun: [0.35, 0.5, 0.79], lit: 0xffffff, top: 0x2f7fc6, low: 0xc6e4f3, grass: 0x43954a, rough: 0x2f6f3b }
+    { sun: [0.35, 0.5, 0.79], lit: 0xffffff, top: 0x2f7fc6, low: 0xc6e4f3, grass: 0x43954a, rough: 0x2f6f3b },
+    // the themed courses. lake: [direction, distance, colour, glow], hills: [colour, height, snow line or none]
+    { sun: [-0.62, 0.34, -0.7], lit: 0xfff0d8, top: 0x6f93b0, low: 0xd3dde2, grass: 0x6f9a45, rough: 0x7d7a48, sand: 0xe4dcc0, flora: 'moor', lake: [0.7, 27, 0x3f6d86, 0], hills: [0x6d7f7c, 1, 0] },
+    { sun: [0.7, 0.36, 0.6], lit: 0xfff6ea, top: 0x4f9bdc, low: 0xe8f3fa, grass: 0x78bcd2, rough: 0xf4f8fb, sand: 0xffffff, flora: 'snow', lake: [2.6, 26, 0x9fd3e6, 0.1], hills: [0xc4d6e4, 1.25, 0] },
+    { sun: [0.45, 0.72, -0.5], lit: 0xfff3c4, top: 0x5fb0a8, low: 0xcfe6cf, grass: 0x3f8f34, rough: 0x24592a, sand: 0xc9a56b, flora: 'jungle', hills: [0x5f9a80, 0.9, 0] },
+    { sun: [-0.78, 0.36, 0.5], lit: 0xffc79a, top: 0x3a2440, low: 0xf08a5a, grass: 0x5d8f3a, rough: 0x3b3435, sand: 0x1f1b1e, flora: 'ash', lake: [-0.6, 25, 0xff5a14, 1], hills: [0x4a3038, 1.1, 1] },
+    { sun: [0.8, 0.42, 0.42], lit: 0xffe6b8, top: 0x3f8fd6, low: 0xffe2bd, grass: 0x6aa83e, rough: 0xd9a868, sand: 0xf3dcae, flora: 'cactus', hills: [0xc98a5e, 0.75, 0] }
   ];
   const col = h => new T.Color(h), gh = (x, z) => green ? TR.height(green, x, z) * VE : 0;
 
@@ -17,7 +23,7 @@ const SCENE = (() => {
   const U = {
     sun: { value: new T.Vector3() }, lit: { value: col(0xffffff) }, fogC: { value: col(0xffffff) }, grass: { value: col(0) }, rough: { value: col(0) },
     base: { value: 10 }, sh: { value: [new T.Vector3(), new T.Vector3(), new T.Vector3()] }, sand: { value: [new T.Vector3(), new T.Vector3()] },
-    hole: { value: new T.Vector2() }, ball: { value: new T.Vector3() }, pole: { value: 1 }, mow: { value: new T.Vector2(1, 0) }, grid: { value: 0 }, gdir: { value: new T.Vector2(0, 1) }, feet: { value: new T.Vector3(0, 0, 0) }
+    hole: { value: new T.Vector2() }, ball: { value: new T.Vector3() }, pole: { value: 1 }, mow: { value: new T.Vector2(1, 0) }, grid: { value: 0 }, sandc: { value: col(0xeed9a8) }, lakec: { value: col(0) }, lake: { value: new T.Vector4(1, 0, 900, 0) }, time: { value: 0 }, gdir: { value: new T.Vector2(0, 1) }, feet: { value: new T.Vector3(0, 0, 0) }
   };
   const N = 230, geo = new T.BufferGeometry(), pos = new Float32Array((N + 1) ** 2 * 3), gr = new Float32Array((N + 1) ** 2 * 2), idx = [];
   const spread = u => 13 * u + 72 * Math.pow(u, 5);
@@ -29,7 +35,7 @@ const SCENE = (() => {
       void main(){ p=position; s=sl; vec4 m=modelViewMatrix*vec4(position,1.); dist=-m.z; gl_Position=projectionMatrix*m; }`,
     fragmentShader: `precision highp float;
       varying vec3 p; varying vec2 s; varying float dist;
-      uniform vec3 sun,lit,fogC,grass,rough,ball,feet; uniform float base,pole,grid; uniform vec3 sh[3]; uniform vec3 sand[2]; uniform vec2 hole,mow,gdir;
+      uniform vec3 sun,lit,fogC,grass,rough,ball,feet,sandc,lakec; uniform vec4 lake; uniform float base,pole,grid,time; uniform vec3 sh[3]; uniform vec3 sand[2]; uniform vec2 hole,mow,gdir;
       float hash(vec2 q){ q=fract(q*vec2(123.34,456.21)); q+=dot(q,q+45.32); return fract(q.x*q.y); }
       float ns(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
       float band(float x,float w){ float a=abs(fract(x)-.5)-.25; return smoothstep(-w,w,a); }
@@ -48,7 +54,7 @@ const SCENE = (() => {
         c=mix(c,grass*(.84+.3*(fine-.5)+.16*(mid-.5)),ft);
         c=mix(c,rough*(.92+.55*(fine-.5)+.5*(mid-.5)+.32*(big-.5)+.14*(band(dot(q,mow)/5.,clamp(px/5.,.02,.5))-.5)),rt);
         for(int i=0;i<2;i++){ if(sand[i].z>0.){ float d=length(q-sand[i].xy)-sand[i].z+.35*(ns(q*1.1)-.5);
-          c=mix(c,rough*.62,1.-smoothstep(.0,.16,d)); c=mix(c,vec3(.93,.85,.66)*(1.+.12*(fine-.5)+.06*sin((q.x+q.y)*18.)*(1.-clamp(px*9.,0.,1.))),1.-smoothstep(-.09,-.05,d)); } }
+          c=mix(c,rough*.62,1.-smoothstep(.0,.16,d)); c=mix(c,sandc*(1.+.12*(fine-.5)+.06*sin((q.x+q.y)*18.)*(1.-clamp(px*9.,0.,1.))),1.-smoothstep(-.09,-.05,d)); } }
         // low sun across an exaggerated surface shows the shape of the ground
         float kx=${(VE * 2.5).toFixed(2)}*mix(1.,.45,rt); vec3 n=normalize(vec3(-s.x*kx,1.,-s.y*kx));
         float dif=max(dot(n,sun),0.)/sun.y; dif=dif<.7?.7*(.45+.55*dif/.7):dif; dif=min(dif,1.45);
@@ -62,6 +68,11 @@ const SCENE = (() => {
         if(grid>0. && e<0.){ vec2 g=vec2(dot(q-hole,gdir),dot(q-hole,vec2(-gdir.y,gdir.x)))/.6; vec2 f=abs(fract(g-.5)-.5)/max(fwidth(g),vec2(1e-4));
           float l=1.-min(min(f.x,f.y)/1.2,1.), st=length(s); vec3 gc=mix(vec3(.75,.92,1.),vec3(1.,.9,.25),smoothstep(.008,.026,st)); gc=mix(gc,vec3(1.,.32,.2),smoothstep(.03,.055,st));
           c=mix(c,gc,l*grid*.75*(1.-smoothstep(14.,30.,dist))); }
+        // a lake beyond the green: still water, ice or lava
+        float sh2=dot(q,lake.xy)-lake.z-2.6*(ns(q*.13)-.5)-1.2*(ns(q*.5)-.5);
+        if(sh2>-.8){ float w=ns(q*vec2(.7,.7)+vec2(time*.12,time*.07)), w2=ns(q*2.3-vec2(time*.1)); vec3 lk=lakec*(.86+.22*w+.1*w2);
+          lk=mix(mix(lk,fogC,.25+.35*smoothstep(25.,80.,dist)),mix(lakec*.28,lakec*vec3(1.05,1.5,1.6),smoothstep(.42,.72,w*.65+w2*.35)),lake.w);
+          c=mix(c,mix(rough*.55,lakec*.8,lake.w*.5),smoothstep(-.8,-.1,sh2)); c=mix(c,lk,smoothstep(-.05,.12,sh2)); }
         c=mix(c,fogC,smoothstep(20.,95.,dist)*.6);
         gl_FragColor=vec4(c,1.);
       }` }));
@@ -87,7 +98,48 @@ const SCENE = (() => {
   blob.computeVertexNormals();
   const leaves = new T.InstancedMesh(blob, new T.MeshLambertMaterial({}), NT * 3), trunks = new T.InstancedMesh(new T.CylinderGeometry(0.16, 0.26, 1, 6), new T.MeshLambertMaterial({ color: 0x5b4330 }), NT);
   leaves.frustumCulled = trunks.frustumCulled = false; scene.add(leaves, trunks);
+  const NC = 420, coneG = new T.ConeGeometry(1, 1, 7); coneG.translate(0, 0.5, 0);
+  const cones = new T.InstancedMesh(coneG, new T.MeshLambertMaterial({}), NC), hillG = new T.CylinderGeometry(0.1, 1, 1, 9, 4); hillG.translate(0, 0.5, 0);
+  { const q = hillG.attributes.position, r = TR.rng(5), at = {}; for (let i = 0; i < q.count; i++) { const k = [q.getX(i), q.getY(i), q.getZ(i)].map(v => v.toFixed(2)).join(), j = at[k] || (at[k] = [0.8 + r() * 0.4, (r() - 0.5) * 0.09]), y = q.getY(i); q.setXYZ(i, q.getX(i) * j[0], y > 0.01 && y < 0.99 ? y + j[1] : y, q.getZ(i) * j[0]); } hillG.computeVertexNormals(); }
+  const hills = new T.InstancedMesh(hillG, new T.MeshLambertMaterial({}), 16); cones.frustumCulled = hills.frustumCulled = false; scene.add(cones, hills);
+  for (const M of [cones, hills]) M.setColorAt(0, col(0xffffff)); // so that both are drawn with a colour for each one from the start
+  const glow = new T.Mesh(new T.SphereGeometry(1, 16, 10), new T.MeshBasicMaterial({ color: 0xff7a2a })); glow.visible = false; scene.add(glow);
+  // Everything beyond the green on a themed course: heather, firs, palms, rocks or cacti, and hills on the skyline.
+  function landscape(g, L) {
+    const r = TR.rng(g.seed + 99), m = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(), e = new T.Euler(), v = new T.Vector3(), z3 = new T.Vector3(); let nl = 0, nt = 0, nc = 0;
+    const put = (M, i, x, y, z, sx, sy, sz, hex, rx = 0, rz = 0) => { q.setFromEuler(e.set(rx, r() * 6.28, rz)); M.setMatrixAt(i, m.compose(v.set(x, y, z), q, z3.set(sx, sy, sz))); if (hex != null) M.setColorAt(i, c.set(hex).offsetHSL(0, 0, (r() - 0.5) * 0.06)); };
+    const blobAt = (...a) => { if (nl < NT * 3) put(leaves, nl++, ...a); }, cone = (...a) => { if (nc < NC) put(cones, nc++, ...a); }, trunk = (x, y, z, w, h, lean = 0) => { if (nt < NT) put(trunks, nt++, x, y + h / 2, z, w, h, w, null, lean, lean); };
+    const wet = (x, z, by) => L.lake && x * Math.cos(L.lake[0]) + z * Math.sin(L.lake[0]) > L.lake[1] - by;
+    const sand = (x, z) => g.bunkers.some(b => Math.hypot(x - b.x, z - b.z) < b.r + 1.5), pick = a => a[Math.floor(r() * a.length)];
+    const spot = (near, far, by = 2) => { for (let i = 0; i < 12; i++) { const a = r() * 6.283, d = near + Math.pow(r(), 0.8) * (far - near), x = Math.cos(a) * d, z = Math.sin(a) * d; if (!wet(x, z, by) && !sand(x, z)) return [x, gh(x, z), z]; } return null; };
+    const many = (n, near, far, f, by) => { for (let i = 0; i < n; i++) { const p = spot(near, far, by); if (p) f(...p); } };
+    const fir = (x, y, z, s, tone, tip) => { trunk(x, y, z, s * 0.35, s); for (let k = 0; k < 3; k++) cone(x, y + s * (0.55 + k * 0.75), z, s * (0.95 - k * 0.24), s * 1.35, s * (0.95 - k * 0.24), k === 2 && tip ? tip : tone); };
+    if (L.flora === 'moor') {
+      many(260, 20, 60, (x, y, z) => { const s = 0.35 + r() * 0.6; blobAt(x, y + s * 0.15, z, s * 1.5, s * 0.6, s * 1.5, pick([0x8a5a8e, 0x9c6a9a, 0x7a6a48, 0x6f7a44, 0x8a5a8e])); });
+      many(40, 24, 62, (x, y, z) => { const s = 0.5 + r() * 0.9; blobAt(x, y + s * 0.2, z, s, s * 0.6, s * 0.8, pick([0x8b8d88, 0x74787a])); });
+      many(34, 36, 72, (x, y, z) => fir(x, y, z, 1.4 + r() * 1.1, pick([0x2f5238, 0x3a5f3c])));
+    } else if (L.flora === 'snow') {
+      many(118, 28, 74, (x, y, z) => fir(x, y, z, 1.3 + r() * 1.3, pick([0x4f7f74, 0x9fc0c4, 0xdfeaf0]), 0xf6fafc)); many(70, 19, 55, (x, y, z) => { const s = 0.4 + r() * 0.9; blobAt(x, y, z, s * 1.6, s * 0.5, s * 1.4, 0xf8fbfd); });
+    } else if (L.flora === 'jungle') {
+      many(120, 27, 60, (x, y, z) => { // palms
+        const h = 5 + r() * 5, l = (r() - 0.5) * 0.12; trunk(x, y, z, 0.8, h, l); const n = 2 + Math.floor(r() * 2), t = pick([0x3f8f3a, 0x2f7a34, 0x5aa03a]); for (let k = 0; k < n; k++) blobAt(x + (r() - 0.5) * 0.8, y + h + (r() - 0.5) * 0.5, z + (r() - 0.5) * 0.8, 2.6, 0.35, 0.8, t, (r() - 0.5) * 0.5, (r() - 0.5) * 0.7); });
+      many(230, 21, 48, (x, y, z) => { const s = 0.7 + r() * 1.5; blobAt(x, y + s * 0.4, z, s * 1.1, s, s * 1.1, r() < 0.07 ? pick([0xe8447a, 0xffa23e]) : pick([0x1f6a30, 0x2c7f36, 0x3f8f34, 0x18552c])); });
+    } else if (L.flora === 'ash') {
+      many(170, 20, 66, (x, y, z) => { const s = 0.4 + r() * r() * 2.6; blobAt(x, y + s * 0.2, z, s, s * (0.5 + r() * 0.5), s * 0.8, pick([0x2c2629, 0x3a3134, 0x1f1b1e, 0x4a3a38])); });
+      many(46, 26, 60, (x, y, z) => { const h = 2 + r() * 3; trunk(x, y, z, 0.7, h, (r() - 0.5) * 0.3); }); trunks.material.color.set(0x1d181a);
+    } else {
+      many(56, 21, 62, (x, y, z) => { const s = 0.9 + r() * 1.1, t = pick([0x4f8a46, 0x5f9a4e, 0x3f7a42]), a = r() * 6.28; blobAt(x, y + s * 1.1, z, s * 0.34, s * 1.5, s * 0.34, t);
+        for (const k of [1, -1]) if (r() < 0.8) { const ox = Math.cos(a) * k * s * 0.55, oz = Math.sin(a) * k * s * 0.55, up = s * (1.1 + r() * 0.5); blobAt(x + ox, y + up, z + oz, s * 0.2, s * 0.6, s * 0.2, t); blobAt(x + ox * 0.55, y + up - s * 0.35, z + oz * 0.55, s * 0.3, s * 0.17, s * 0.3, t); } });
+      many(110, 20, 66, (x, y, z) => { const s = 0.3 + r() * r() * 2.2; blobAt(x, y + s * 0.2, z, s, s * 0.6, s * 0.8, pick([0xb87a4e, 0xc98a5a, 0xa56a44, 0xd9b27a])); });
+    }
+    if (L.flora !== 'ash') trunks.material.color.set(L.flora === 'jungle' ? 0x7a6046 : 0x4f3d30);
+    const N0 = 13; for (let i = 0; i < N0; i++) { const a = i / N0 * 6.283 + r() * 0.3, d = 125 + r() * 45, h = (16 + r() * 22) * L.hills[1], w = 26 + r() * 22; put(hills, i, Math.cos(a) * d, -4, Math.sin(a) * d, w, h, w * 0.8, c.set(L.hills[0]).lerp(col(L.low), 0.2 + r() * 0.25).getHex()); }
+    hills.count = N0; if (L.hills[2]) { const a = L.lake[0] + 0.5, x = Math.cos(a) * 130, z = Math.sin(a) * 130; put(hills, N0, x, -4, z, 58, 58, 58, L.hills[0]); hills.count = N0 + 1; glow.position.set(x, 53.5, z); glow.scale.set(6.4, 2.4, 6.4); glow.visible = true; }
+    leaves.count = nl; trunks.count = nt; cones.count = nc;
+    for (const M of [leaves, trunks, cones, hills]) { M.instanceMatrix.needsUpdate = true; if (M.instanceColor) M.instanceColor.needsUpdate = true; }
+  }
   function plant(g) {
+    glow.visible = false; if (LOOKS[g.look].flora) { landscape(g, LOOKS[g.look]); return; }
     const r = TR.rng(g.seed + 99), m = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(); let n = 0;
     const tones = [0x2f6b34, 0x3d7d38, 0x275c36, 0x5a8a35, 0x1f5133];
     for (let i = 0; i < NT; i++) {
@@ -100,6 +152,7 @@ const SCENE = (() => {
         leaves.setColorAt(n++, c.clone().offsetHSL(0, 0, (r() - 0.5) * 0.05)); q.identity();
       }
     }
+    leaves.count = n; trunks.count = NT; cones.count = hills.count = 0; trunks.material.color.set(0x5b4330);
     leaves.instanceMatrix.needsUpdate = trunks.instanceMatrix.needsUpdate = leaves.instanceColor.needsUpdate = true;
   }
 
@@ -213,8 +266,9 @@ const SCENE = (() => {
 
   /* ---------- load a green ---------- */
   function load(g) {
-    green = g; const L = LOOKS[g.look % 3], s = new T.Vector3(...L.sun).normalize();
+    green = g; const L = LOOKS[g.look], s = new T.Vector3(...L.sun).normalize();
     U.sun.value.copy(s); U.lit.value.set(L.lit); U.fogC.value.set(L.low); U.grass.value.set(L.grass); U.rough.value.set(L.rough); SU.top.value.set(L.top); SU.low.value.set(L.low);
+    U.sandc.value.set(L.sand || 0xeed9a8); if (L.lake) { U.lake.value.set(Math.cos(L.lake[0]), Math.sin(L.lake[0]), L.lake[1], L.lake[3]); U.lakec.value.set(L.lake[2]); } else U.lake.value.set(1, 0, 900, 0);
     sunL.position.copy(s).multiplyScalar(50); sunL.color.set(L.lit);
     U.base.value = g.base; for (let i = 0; i < 3; i++) { const c = g.shape[i] || [0, 0, 0]; U.sh.value[i].set(c[0], c[1], c[2]); }
     for (let i = 0; i < 2; i++) { const b = g.bunkers[i]; U.sand.value[i].set(b ? b.x : 0, b ? b.z : 0, b ? b.r : 0); }
@@ -259,7 +313,7 @@ const SCENE = (() => {
   }
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   function render(dt) {
-    t += dt; lift += (liftTo - lift) * Math.min(1, dt * 5); flag.position.y = cup.position.y + lift * 1.6; pole.material.opacity = cloth.material.opacity = 1 - lift; flag.visible = lift < 0.97 && !bare; U.pole.value = bare ? 0 : 1 - lift;
+    t += dt; U.time.value = still ? 0 : t % 1000; lift += (liftTo - lift) * Math.min(1, dt * 5); flag.position.y = cup.position.y + lift * 1.6; pole.material.opacity = cloth.material.opacity = 1 - lift; flag.visible = lift < 0.97 && !bare; U.pole.value = bare ? 0 : 1 - lift;
     if (flag.visible) {
       flag.rotation.y = 0.6 + (still ? 0 : Math.sin(t * 0.5) * 0.15);
       for (let i = 0; i < cp.count; i++) { const x = cp0[i * 3] + 0.25, k = still ? 0 : t * 5; cp.setXYZ(i, x + 0.01, cp0[i * 3 + 1] - x * x * 0.25, Math.sin(x * 11 - k) * 0.09 * x * 2); } cp.needsUpdate = true;

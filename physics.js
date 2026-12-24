@@ -267,20 +267,31 @@ const TR = (() => {
   function blankGreen(o) {
     return Object.assign({ seed: 1, base: 10, tilt: [0, 0], bumps: [], tiers: [], shape: [[2, 0.1, 1], [3, 0.05, 2]], stimp: 10, hole: { x: 0, z: 0 }, bunkers: [], walls: [], look: 0, mow: 0.5 }, o);
   }
+  // Each course has its own ranges for size, speed (Stimpmeter feet), slope and shape. bump is how sharp the humps are, dip the share that are hollows.
+  // The first course also makes the daily greens, so changing its numbers changes Today's five for everyone.
+  const COURSES = [
+    { name: 'Parkland', note: 'A bit of everything.', base: [9.5, 12], speed: [9, 12], tilt: [0.006, 0.02], n: 4, wide: [1.9, 4.2], bump: [0.025, 0.075], dip: 0.5, tier: 0.35, step: [0.18, 0.34], sand: 3, pit: [1.8, 2.8] },
+    { name: 'Highlands', note: 'Slowish greens by a loch, with big rolling humps.', look: 3, base: [11, 13], speed: [8, 9], tilt: [0.004, 0.014], n: 6, wide: [2.2, 4.4], bump: [0.05, 0.105], dip: 0.5, tier: 0.15, step: [0.18, 0.3], sand: 4, pit: [1, 1.5] },
+    { name: 'Snow and ice', note: 'Glassy and lightning fast. Barely touch it, and allow for miles of break.', look: 4, base: [9.5, 11.5], speed: [13, 14], tilt: [0.01, 0.022], n: 3, wide: [2.6, 4.6], bump: [0.025, 0.055], dip: 0.5, tier: 0.15, step: [0.16, 0.24], sand: 0, pit: [1.8, 2.8] },
+    { name: 'Jungle', note: 'Thick, damp and slow, with lots of little lumps. Give it a proper hit.', look: 5, base: [9.5, 11.5], speed: [6.5, 7.5], tilt: [0.006, 0.018], n: 8, wide: [1.4, 2.6], bump: [0.05, 0.1], dip: 0.5, tier: 0.2, step: [0.18, 0.3], sand: 2, pit: [1.6, 2.4] },
+    { name: 'Volcano', note: 'Wild ridges and craters beside a lake of lava.', look: 6, base: [10, 12.5], speed: [10, 11], tilt: [0.006, 0.018], n: 8, wide: [1.6, 3.2], bump: [0.07, 0.13], dip: 0.65, tier: 0.4, step: [0.25, 0.4], sand: 3, pit: [1.8, 2.8] },
+    { name: 'Desert', note: 'Quick greens on two levels. Find the right shelf.', look: 7, base: [10, 12], speed: [11, 12], tilt: [0.004, 0.012], n: 2, wide: [2.2, 4], bump: [0.02, 0.05], dip: 0.5, tier: 1, step: [0.32, 0.5], sand: 3, pit: [2, 3] }
+  ];
   function makeGreen(seed, o = {}) {
-    const r = rng(seed), rr = (a, b) => a + (b - a) * r(), ang = rr(0, 6.283), t = rr(0.006, 0.02);
-    const g = blankGreen({ seed, base: rr(9.5, 12), tilt: [Math.cos(ang) * t, Math.sin(ang) * t], stimp: Math.round(rr(9, 12) * 2) / 2, look: Math.floor(r() * 3), mow: rr(0, 3.1) });
+    const K = COURSES[o.course || 0], r = rng(seed), rr = (a, b) => a + (b - a) * r(), of = p => rr(p[0], p[1]), ang = rr(0, 6.283), t = of(K.tilt);
+    const g = blankGreen({ seed, base: of(K.base), tilt: [Math.cos(ang) * t, Math.sin(ang) * t], stimp: Math.round(of(K.speed) * 2) / 2, look: Math.floor(r() * 3), mow: rr(0, 3.1) });
+    if (K.look) g.look = K.look;
     g.shape = [[2, rr(0.04, 0.17), rr(0, 6.3)], [3, rr(0.02, 0.08), rr(0, 6.3)], [5, rr(0, 0.025), rr(0, 6.3)]];
-    const n = 4 + Math.floor(r() * 4);
+    const n = K.n + Math.floor(r() * 4);
     for (let i = 0; i < n; i++) {
-      const a = rr(0, 6.283), d = g.base * Math.sqrt(r()) * 0.95, s = rr(1.9, 4.2);
-      g.bumps.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s, a: (r() < 0.5 ? -1 : 1) * s * rr(0.025, 0.075) });
+      const a = rr(0, 6.283), d = g.base * Math.sqrt(r()) * 0.95, s = of(K.wide);
+      g.bumps.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, s, a: (r() < K.dip ? -1 : 1) * s * of(K.bump) });
     }
-    if (r() < 0.35) { const a = rr(0, 6.283), h = rr(0.18, 0.34); g.tiers.push({ x: rr(-2, 2), z: rr(-2, 2), nx: Math.cos(a), nz: Math.sin(a), h, w: rr(1.3, 2) }); }
-    const nb = Math.floor(r() * 3);
-    for (let i = 0; i < nb; i++) {
+    if (r() < K.tier) { const a = rr(0, 6.283), h = of(K.step); g.tiers.push({ x: rr(-2, 2), z: rr(-2, 2), nx: Math.cos(a), nz: Math.sin(a), h, w: rr(1.3, 2) }); }
+    const nb = Math.floor(r() * K.sand);
+    for (let i = 0; i < Math.min(nb, 2); i++) {
       const a = rr(0, 6.283); let k = 1; for (const c of g.shape) k += c[1] * Math.cos(c[0] * a + c[2]);
-      const R = rr(1.8, 2.8), d = g.base * k + R + 1.6; g.bunkers.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, r: R });
+      const R = of(K.pit), d = g.base * k + R + 1.6; g.bunkers.push({ x: Math.cos(a) * d, z: Math.sin(a) * d, r: R });
     }
     return Object.assign(g, o);
   }
@@ -359,6 +370,6 @@ const TR = (() => {
     return { green: g, x: t.x, z: t.z, best, aim0: t.balls ? Math.atan2(t.balls[t.balls.length - 1].x - t.x, t.balls[t.balls.length - 1].z - t.z) : t.aim0, limit: t.limit, name: t.name, tip: t.tip };
   }
 
-  return { G, HOLE_R, BALL_R, FT, rng, clamp, height, grad, edge, steep, stimpDecel, newBall, strike, step, run, PIN, rack, newTable, stepAll, settled, potted, bowlScore, bowlLanes, flatRoll, flatStrike, solve, makeGreen, makePutt, blankGreen, tourAverage, dailySet, nineSet, TRICKS, TRICK_LINES, buildTrick };
+  return { G, HOLE_R, BALL_R, FT, rng, clamp, height, grad, edge, steep, stimpDecel, newBall, strike, step, run, PIN, rack, newTable, stepAll, settled, potted, bowlScore, bowlLanes, flatRoll, flatStrike, solve, makeGreen, makePutt, blankGreen, COURSES, tourAverage, dailySet, nineSet, TRICKS, TRICK_LINES, buildTrick };
 })();
 if (typeof module !== 'undefined') module.exports = TR;

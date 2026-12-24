@@ -83,3 +83,7 @@ h1 span+span i{background-color:var(--red)}
 .ask{display:flex;gap:8px;margin:6px 0 10px}.ask input{flex:1;font:600 16px Barlow,sans-serif;color:var(--ink);background:#fff;border:2px solid var(--line);border-radius:6px;padding:0 12px;min-height:46px;-webkit-user-select:text;user-select:text}.ask button,#lbInv{background:var(--deep);color:#fff}#lbAsk label{font-size:15px;font-weight:600}
 .small{font-size:14px;color:#3d5a47}.bad{color:var(--red);font-weight:700}
 .tiles:has(.fr)+#note{top:calc(138px + env(safe-area-inset-top))}
+.cs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 4px}
+.cs button{display:grid;align-content:start;gap:2px;text-align:left;padding:0 10px 10px;overflow:hidden;color:#fff;background:var(--deep)}
+.cs img{display:block;width:calc(100% + 20px);height:auto;margin:0 -10px 6px;background:#2f6a37}.cs b{font-size:22px;line-height:1.05}.cs em{font:700 14px Barlow,sans-serif;color:#ffd23e}.cs span{font:500 14px/1.25 Barlow,sans-serif}
+#goOn{width:100%}

@@ -7,9 +7,10 @@
   const AIM = 0.0009;       // radians of aim for each pixel dragged
 
   /* ---------- saved on this device ---------- */
-  const KEY = 'trueroll1', S = { name: '', grp: '', uid: '', queue: [], sent: 0, level: 'normal', bests: {}, bowls: {}, bowl: null, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, prac: { ft: 10, sp: 10 } };
+  const KEY = 'trueroll1', S = { name: '', grp: '', uid: '', queue: [], sent: 0, level: 'normal', bests: {}, bowls: {}, bowl: null, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, course: 0, prac: { ft: 10, sp: 0, c: 0 } };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* no storage: play without saving */ }
   if (S.best != null) { S.bests.normal = S.best; S.best = null; } // scores from before there were levels
+  if (S.prac.c == null) { S.prac.c = 0; S.prac.sp = 0; } // practice saved before there were courses
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* same */ } };
   const dayKey = d => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
   const today = () => dayKey(new Date()), yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dayKey(d); };
@@ -96,7 +97,7 @@
   function sign() {
     const h = P.green.hole, D = Math.hypot(h.x - B.x, h.z - B.z);
     $('signA').textContent = ftText(phase === 'read' || phase === 'putt' ? P.D : D);
-    $('signB').textContent = mode === 'daily' || mode === 'nine' ? `Hole ${set.i + 1} of ${set.list.length}, speed ${P.green.stimp}` : mode === 'trick' ? P.name : mode === 'bowl' ? `Frame ${set.f + 1} of 5, ${P.name.toLowerCase()}` : `Green speed ${P.green.stimp}`;
+    $('signB').textContent = mode === 'daily' || mode === 'nine' ? `${set.course ? TR.COURSES[set.course].name + ' ' : 'Hole '}${set.i + 1} of ${set.list.length}, speed ${P.green.stimp}` : mode === 'trick' ? P.name : mode === 'bowl' ? `Frame ${set.f + 1} of 5, ${P.name.toLowerCase()}` : `Green speed ${P.green.stimp}`;
     if (mode === 'bowl') { $('tiles').innerHTML = frames(set.f); return; }
     $('tiles').innerHTML = scored() ? set.list.map((_, i) => { const s = set.scores[i]; return `<i class="${s ? 'done ' + (s === 1 ? 'one' : '') : i === set.i ? 'now' : ''}">${s || (i === set.i && set.n ? set.n : '')}</i>`; }).join('') : '';
   }
@@ -268,9 +269,9 @@
   }
 
   /* ---------- modes ---------- */
-  function persist() { if (mode === 'daily') S.daily = { key: set.key, level: set.level, near: set.near, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; if (mode === 'nine') S.nine = { seed: set.seed, level: set.level, near: set.near, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; save(); }
+  function persist() { if (mode === 'daily') S.daily = { key: set.key, level: set.level, near: set.near, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; if (mode === 'nine') S.nine = { seed: set.seed, course: set.course, level: set.level, near: set.near, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; save(); }
   function playHole() {
-    const s = set.list[set.i], p = TR.makePutt(s.seed, s.feet); $('menu').hidden = true; $('hud').hidden = false;
+    const s = set.list[set.i], p = TR.makePutt(s.seed, s.feet, set.course ? { course: set.course } : {}); $('menu').hidden = true; $('hud').hidden = false;
     if (set.cur) setPutt(p.green, set.cur[0], set.cur[1]); else setPutt(p.green, p.x, p.z, { best: p.best }); moveSnap();
   }
   function moveSnap() { camOrbit(orbit); moveCam(0, true); }
@@ -280,12 +281,20 @@
     const key = today(); mode = 'daily'; set = { key, level: DAILY, near: [], list: TR.dailySet(key), i: 0, n: 0, scores: [], cur: null };
     if (S.daily && S.daily.key === key) { resume(S.daily); if (S.daily.done >= set.list.length) { card(); return; } } playHole();
   }
-  function startNine(fresh) {
-    mode = 'nine'; const old = !fresh && S.nine && S.nine.done < 9 ? S.nine : null, seed = old ? old.seed : Math.floor(Math.random() * 1e9);
-    set = { seed, level: S.level, near: [], list: TR.nineSet(seed), i: 0, n: 0, scores: [], cur: null }; if (old) resume(old); playHole();
+  // Bests are kept for each level on each course. The first course keeps the plain level name it had before there were others.
+  const bestKey = (l, c) => c ? l + c : l;
+  function nineSheet() {
+    const old = S.nine && S.nine.done < 9 ? S.nine : null, at = old && Math.min(9, (old.done > old.i ? old.done : old.i) + 1);
+    sheet(`<h2>Play nine</h2><p>${level().name}. Each course has its own speed and slopes.</p>${old ? `<button id="goOn" class="go">Carry on: ${TR.COURSES[old.course || 0].name}, hole ${at}</button>` : ''}<div class="cs">${TR.COURSES.map((c, i) => { const b = S.bests[bestKey(S.level, i)]; return `<button data-c="${i}" ><img src="courses/${i}.jpg" alt="" width="300" height="170"><b>${c.name}</b><em>${b != null ? `Best ${b}` : `Speed ${c.speed[0]} to ${c.speed[1]}`}</em><span>${c.note}</span></button>`; }).join('')}</div><div class="acts"></div>`,
+      [['Close', closeSheet]]); if (old) $('goOn').onclick = () => startNine(false);
+    for (const b of $('card').querySelectorAll('[data-c]')) b.onclick = () => startNine(true, +b.dataset.c);
+  }
+  function startNine(fresh, course = 0) {
+    mode = 'nine'; closeSheet(); const old = !fresh && S.nine && S.nine.done < 9 ? S.nine : null, seed = old ? old.seed : Math.floor(Math.random() * 1e9);
+    set = { seed, course: old ? old.course || 0 : course, level: S.level, near: [], list: TR.nineSet(seed), i: 0, n: 0, scores: [], cur: null }; if (old) resume(old); playHole();
   }
   function startTrick(i) { mode = 'trick'; tn = i; tries = 0; inRow = 0; closeSheet(); $('menu').hidden = true; $('hud').hidden = false; const p = TR.buildTrick(i); setPutt(p.green, p.x, p.z, p); moveSnap(); }
-  function newPractice() { mode = 'prac'; closeSheet(); $('menu').hidden = true; $('hud').hidden = false; const p = TR.makePutt(Math.floor(Math.random() * 1e9), S.prac.ft, { stimp: S.prac.sp }); setPutt(p.green, p.x, p.z, { best: p.best }); moveSnap(); }
+  function newPractice() { mode = 'prac'; closeSheet(); $('menu').hidden = true; $('hud').hidden = false; const p = TR.makePutt(Math.floor(Math.random() * 1e9), S.prac.ft, { ...(S.prac.c ? { course: S.prac.c } : {}), ...(S.prac.sp ? { stimp: S.prac.sp } : {}) }); setPutt(p.green, p.x, p.z, { best: p.best }); moveSnap(); }
 
   /* ---------- bowling ---------- */
   const mark = (f, k) => { const r = f.rolls[k], p = f.rolls[k - 1]; return r == null ? '' : r === 10 && (k === 0 || p === 10 || k === 2) ? 'X' : k && p !== 10 && p + r === 10 && !(k === 2 && f.rolls[0] + p === 10) ? '/' : r || '-'; };
@@ -318,11 +327,11 @@
     if (daily && S.lastDone !== set.key) { S.streak = S.lastDone === yesterday() ? S.streak + 1 : 1; S.lastDone = set.key; }
     if (daily && set.level === DAILY && S.sent !== set.key) { // rounds finished before ties were split have no distances: they rank last among equals
       S.sent = set.key; S.queue.push({ k: set.key, s: set.scores.slice(), m: set.list.reduce((a, _, i) => a + (set.near[i] ?? 199), 0) }); }
-    if (!daily) { const o = S.bests[set.level]; if (o == null || tot < o) S.bests[set.level] = tot; } save();
-    const text = `True Roll, ${daily ? new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'nine holes'}, ${level().name}\n${set.scores.join(' ')} = ${tot} putts\n${sg >= 0 ? sg.toFixed(1) + ' better' : (-sg).toFixed(1) + ' worse'} than a tour pro`;
-    sheet(`<h2>${daily ? "Today's five" : 'Nine holes'}, ${level().name}</h2><div class="big"><div><b>${tot}</b>putts</div><div><b>${sg >= 0 ? '+' : ''}${sg.toFixed(1)}</b>against a tour pro</div>${daily ? `<div><b>${S.streak}</b>day streak</div>` : `<div><b>${S.bests[set.level]}</b>your ${level().name} best</div>`}</div>
+    if (!daily) { const k = bestKey(set.level, set.course), o = S.bests[k]; if (o == null || tot < o) S.bests[k] = tot; } save();
+    const text = `True Roll, ${daily ? new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : `nine holes at ${TR.COURSES[set.course].name}`}, ${level().name}\n${set.scores.join(' ')} = ${tot} putts\n${sg >= 0 ? sg.toFixed(1) + ' better' : (-sg).toFixed(1) + ' worse'} than a tour pro`;
+    sheet(`<h2>${daily ? "Today's five" : TR.COURSES[set.course].name}, ${level().name}</h2><div class="big"><div><b>${tot}</b>putts</div><div><b>${sg >= 0 ? '+' : ''}${sg.toFixed(1)}</b>against a tour pro</div>${daily ? `<div><b>${S.streak}</b>day streak</div>` : `<div><b>${S.bests[bestKey(set.level, set.course)]}</b>your best here</div>`}</div>
       <table class="sc"><tr>${set.list.map(s => `<th>${s.feet} ft</th>`).join('')}</tr><tr>${set.scores.map(s => `<td class="${s === 1 ? 'one' : ''}">${s}</td>`).join('')}</tr></table>${daily ? `${set.level === DAILY ? '' : '<p>You started this before everyone moved to Normal, so it is not on the leaderboard. Tomorrow counts.</p>'}<div id="lb"></div><p>Same five greens for everyone. New ones at midnight.</p>` : ''}<div class="acts"></div>`,
-      [[window.APP ? 'Share my score' : 'Copy my score', e => send(text, e.target), daily], ...(daily ? [] : [['Another nine', () => { closeSheet(); startNine(true); }, 1]]), ['Menu', home]]);
+      [[window.APP ? 'Share my score' : 'Copy my score', e => send(text, e.target), daily], ...(daily ? [] : [['Play it again', () => startNine(true, set.course), 1], ['Change course', nineSheet]]), ['Menu', home]]);
     if (daily) lbDraw($('lb'), set.key);
   }
   /* ---------- the leaderboard for Today's five (only in the app, which has a server to ask) ---------- */
@@ -378,7 +387,7 @@
   }
   function pracSheet() {
     const chips = (k, a, f) => `<div class="chips" role="radiogroup" data-k="${k}">${a.map(v => `<button role="radio" aria-checked="${S.prac[k] === v[0]}" data-n="${v[0]}">${f(v)}</button>`).join('')}</div>`;
-    sheet(`<h2>Practice green</h2><p>How far?</p>${chips('ft', [[4], [6], [10], [15], [25], [40]], v => v[0] + ' ft')}<p>How quick is the green?</p>${chips('sp', [[8, 'Slow, 8'], [10, 'Medium, 10'], [12, 'Fast, 12']], v => v[1])}<div class="acts"></div>`, [['Putt', newPractice, 1], ['Close', closeSheet]]);
+    sheet(`<h2>Practice green</h2><p>Which course?</p>${chips('c', TR.COURSES.map((c, i) => [i, c.name]), v => v[1])}<p>How far?</p>${chips('ft', [[4], [6], [10], [15], [25], [40]], v => v[0] + ' ft')}<p>How quick is the green?</p>${chips('sp', [[0, 'As the course'], [8, 'Slow, 8'], [10, 'Medium, 10'], [12, 'Fast, 12']], v => v[1])}<div class="acts"></div>`, [['Putt', newPractice, 1], ['Close', closeSheet]]);
     for (const g of $('card').querySelectorAll('.chips')) for (const b of g.children) b.onclick = () => { S.prac[g.dataset.k] = +b.dataset.n; save(); for (const c of g.children) c.setAttribute('aria-checked', c === b); };
   }
   function help(after) {
@@ -399,13 +408,13 @@
     const dl = d ? (LEVELS[d.level] || LEVELS.normal).name : '';
     for (const b of $('levels').children) b.setAttribute('aria-checked', b.dataset.l === levelKey()); $('lvNote').textContent = level().note;
     $('dailySub').textContent = d ? (d.done >= 5 ? `Done in ${tot}, ${dl}. Back tomorrow` : `Carry on, hole ${Math.min(5, (d.done > d.i ? d.done : d.i) + 1)}, ${dl}`) : 'Same for everyone, on Normal';
-    $('nineSub').textContent = S.nine && S.nine.done < 9 ? `Carry on, hole ${Math.min(9, (S.nine.done > S.nine.i ? S.nine.done : S.nine.i) + 1)}, ${(LEVELS[S.nine.level] || LEVELS.normal).name}` : S.bests[S.level] != null ? `Your ${level().name} best: ${S.bests[S.level]} putts` : 'Can you beat a tour pro?';
+    $('nineSub').textContent = S.nine && S.nine.done < 9 ? `Carry on, hole ${Math.min(9, (S.nine.done > S.nine.i ? S.nine.done : S.nine.i) + 1)}, ${(LEVELS[S.nine.level] || LEVELS.normal).name}` : 'Six courses to pick from';
     $('bowlSub').textContent = S.bowl ? `Carry on, frame ${TR.bowlScore(S.bowl.rolls).findIndex(f => !f.over) + 1}, ${LEVELS[S.bowl.level].name}` : S.bowls[S.level] != null ? `Your ${level().name} best: ${S.bowls[S.level]}` : 'Five frames, ten pins';
     $('trickSub').textContent = `${stars} of ${TR.TRICKS.length * 3} stars`; $('strokeOpt').textContent = S.stroke === 'true' ? 'Stroke: back and through' : 'Stroke: pull and release'; $('soundOpt').textContent = S.sound ? 'Sound on' : 'Sound off';
     $('stats').textContent = S.st.holes ? `${S.st.holes} green${S.st.holes === 1 ? '' : 's'} played, ${Math.round(S.st.one / S.st.holes * 100)}% one putts${S.streak ? `, ${S.streak} day streak` : ''}` : '';
   }
   const first = f => () => { wake(); if (!S.seen) { S.seen = 1; save(); help(f); } else f(); };
-  $('dailyBtn').onclick = first(startDaily); $('nineBtn').onclick = first(() => startNine(false)); $('trickBtn').onclick = first(trickSheet); $('pracBtn').onclick = first(pracSheet); $('bowlBtn').onclick = first(() => startBowl(false));
+  $('dailyBtn').onclick = first(startDaily); $('nineBtn').onclick = first(nineSheet); $('trickBtn').onclick = first(trickSheet); $('pracBtn').onclick = first(pracSheet); $('bowlBtn').onclick = first(() => startBowl(false));
   $('levels').onclick = e => { const l = e.target.dataset.l; if (l) { S.level = l; save(); menu(); } };
   $('strokeOpt').onclick = () => { S.stroke = S.stroke === 'true' ? 'simple' : 'true'; save(); menu(); }; $('soundOpt').onclick = () => { S.sound = S.sound ? 0 : 1; save(); wake(); menu(); };
   $('howOpt').onclick = $('helpBtn').onclick = () => help(); $('homeBtn').onclick = home; $('toPutt').onclick = $('toAim').onclick = () => enterPutt(); $('toStroke').onclick = () => enterPutt('stroke'); $('toRead').onclick = () => enterRead('ball');
