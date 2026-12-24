@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>True Roll</title>
+<meta name="description" content="A proper putting game. Read the green, trust the line, judge the pace.">
+<meta property="og:title" content="True Roll"><meta property="og:type" content="website"><meta property="og:url" content="https://lester-dotcom.github.io/true-roll/">
+<meta property="og:description" content="A proper putting game. Read the green, trust the line, judge the pace.">
+<meta property="og:image" content="https://lester-dotcom.github.io/true-roll/share.jpg"><meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0e2a19">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="True Roll"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="The putting green"></canvas>
+
+<div id="hud" hidden>
+  <div class="top">
+    <button id="homeBtn" class="sq" aria-label="Back to menu"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="sign" id="sign"><b id="signA"></b><span id="signB"></span></div>
+    <button id="helpBtn" class="sq" aria-label="How to play">?</button>
+  </div>
+  <div id="tiles" class="tiles"></div>
+  <div id="note" role="status"></div>
+  <div id="feel" hidden></div>
+  <svg id="gauge" viewBox="0 0 44 320" hidden aria-hidden="true"></svg>
+  <div id="aimText" hidden></div>
+  <div id="result" hidden></div>
+  <div id="readBar" class="bar" hidden>
+    <div class="views" id="views">
+      <button data-v="ball">Behind ball</button><button data-v="side">Low side</button><button data-v="hole">Behind hole</button><button data-v="grid" id="gridBtn">Grid</button>
+    </div>
+    <button id="toPutt" class="go">Take your stance</button>
+  </div>
+  <div id="puttBar" class="bar" hidden><button id="toStroke" class="go">Set the line</button><button id="toRead" class="ghost">Read it again</button><button id="toAim" class="ghost">Change aim</button></div>
+</div>
+
+<main id="menu">
+  <div class="board">
+    <h1 aria-label="True Roll"><span>TRUE</span><span>ROLL</span></h1>
+    <div class="chips lv" id="levels" role="radiogroup" aria-label="Difficulty"><button role="radio" data-l="easy">Easy</button><button role="radio" data-l="normal">Normal</button><button role="radio" data-l="pro">Pro</button></div>
+    <p class="sub" id="lvNote"></p>
+    <button id="dailyBtn" class="row red"><b>Today's five</b><span id="dailySub"></span></button>
+    <button id="nineBtn" class="row"><b>Play nine</b><span id="nineSub"></span></button>
+    <button id="trickBtn" class="row"><b>Trick shots</b><span id="trickSub"></span></button>
+    <button id="pracBtn" class="row"><b>Practice green</b><span>Pick a length and groove it</span></button>
+    <div class="opts">
+      <button id="strokeOpt"></button><button id="soundOpt"></button><button id="howOpt">How to putt</button><button id="shareApp">Share the game</button><button id="installApp">Add to phone</button>
+    </div>
+    <p id="stats" class="stats"></p>
+  </div>
+</main>
+
+<div id="sheet" class="sheet" hidden><div class="card" id="card" role="dialog" aria-modal="true"></div></div>
+<noscript>True Roll needs JavaScript to run.</noscript>
+<script src="lib/three.min.js"></script>
+<script src="app.js"></script>
+<script src="physics.js"></script>
+<script src="scene.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

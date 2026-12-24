@@ -1,0 +1,361 @@
+/* True Roll: reading, aiming, the stroke, and the game modes. */
+{
+  const $ = id => document.getElementById(id), { FT, clamp } = TR, view = $('view');
+  const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+  const PACE = 0.024;       // ball speed in m/s for each pixel of backswing
+  const FEELS = 3;          // slope checks for each putt in a scored round
+  const AIM = 0.0009;       // radians of aim for each pixel dragged
+
+  /* ---------- saved on this device ---------- */
+  const KEY = 'trueroll1', S = { level: 'normal', bests: {}, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, prac: { ft: 10, sp: 10 } };
+  try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* no storage: play without saving */ }
+  if (S.best != null) { S.bests.normal = S.best; S.best = null; } // scores from before there were levels
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* same */ } };
+  const dayKey = d => d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+  const today = () => dayKey(new Date()), yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dayKey(d); };
+
+  /* ---------- levels ---------- */
+  // Each level lists the help it gives. meter: the backswing gauge, how far it rolls on the flat, and a notch at your last stroke. last: the line of your last putt on this green.
+  const LEVELS = {
+    easy: { name: 'Easy', meter: true, last: true, note: 'Power meter, and a shadow line of your last putt.' },
+    normal: { name: 'Normal', meter: false, last: true, note: 'A shadow line of your last putt. Pace is all feel.' },
+    pro: { name: 'Pro', meter: false, last: false, note: 'No meter, no shadow line. Just you and the green.' }
+  };
+  // A scored round keeps the level it started on, so every score on a card was made with the same help.
+  const levelKey = () => scored() && set && LEVELS[set.level] ? set.level : LEVELS[S.level] ? S.level : 'normal', level = () => LEVELS[levelKey()];
+
+  /* ---------- sound ---------- */
+  let ac = null;
+  function wake() { if (!ac && S.sound) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { ac = null; } } if (ac && ac.state === 'suspended') ac.resume().catch(() => {}); }
+  function tone(f, d, v, type = 'sine', at = 0, f2 = f) {
+    if (!ac || !S.sound) return; const o = ac.createOscillator(), g = ac.createGain(), n = ac.currentTime + at; o.type = type; o.frequency.setValueAtTime(f, n); o.frequency.exponentialRampToValueAtTime(f2, n + d);
+    g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(0.0001, n + d); o.connect(g).connect(ac.destination); o.start(n); o.stop(n + d);
+  }
+  const sClick = v => { const k = clamp(v / 5, 0.15, 1); tone(2100, 0.035, 0.22 * k, 'triangle', 0, 900); tone(420, 0.06, 0.3 * k, 'sine', 0, 180); };
+  const sCup = () => { tone(520, 0.09, 0.35, 'triangle', 0, 240); tone(430, 0.08, 0.22, 'triangle', 0.1, 210); tone(380, 0.07, 0.13, 'triangle', 0.18, 200); tone(350, 0.06, 0.07, 'triangle', 0.24, 200); };
+  const sKnock = v => tone(300, 0.07, clamp(v / 3, 0.05, 0.4), 'triangle', 0, 150);
+
+  /* ---------- state ---------- */
+  let mode = 'menu';   // menu, daily, nine, trick, prac
+  let phase = 'menu';  // menu, read, putt, roll, done
+  let P = null;        // the putt: green, x, z, base (direction to the hole), D, ft, best
+  let B = TR.newBall(0, 0), aim = 0, feels = 0, grid = false, set = null, tn = 0, tries = 0, inRow = 0, slow = 0;
+  let aiming = true, hold = 0, g0 = null; // the step within a putt, a held space bar, the current drag
+  let stroke = null, lastPull = 0, lastPath = null, fx = null, orbit = null, acc = 0, track = null, trackN = 0, endT = 0, now = 0;
+  const ftText = m => { const f = m / FT; return f < 1.95 ? Math.max(1, Math.round(f * 12)) + ' in' : f < 10 ? (Math.round(f * 2) / 2 + ' ft').replace('.5', '½') : Math.round(f) + ' ft'; };
+
+  /* ---------- camera ---------- */
+  const C = { p: [0, 3, -8], l: [0, 0, 0] }, G = { p: [0, 3, -8], l: [0, 0, 0] };
+  const portrait = () => { const [w, h] = SCENE.size(); return w / h < 0.62; };
+  function camOrbit(o) {
+    const cy = SCENE.gh(o.x, o.z), px = o.x - Math.sin(o.a) * o.d, pz = o.z - Math.cos(o.a) * o.d;
+    G.p = [px, Math.max(cy + o.h, SCENE.gh(px, pz) + 0.28), pz]; G.l = [o.x, cy + (o.up || 0), o.z];
+  }
+  function camPutt() {
+    const off = aim - P.base, a = P.base + off - clamp(off, -0.28, 0.28) * 0.55, B0 = 2.3, H0 = 1.25 + P.D * 0.022;
+    const px = P.x - Math.sin(a) * B0, pz = P.z - Math.cos(a) * B0, y = SCENE.gh(P.x, P.z) + H0, half = SCENE.cam.fov * Math.PI / 360;
+    const pitch = Math.atan2(H0, B0) - Math.atan((portrait() ? 0.2 : 0.12) * Math.tan(half)); G.p = [px, y, pz]; G.l = [px + Math.sin(a) * 5, y - Math.tan(pitch) * 5, pz + Math.cos(a) * 5];
+  }
+  function camRoll() {
+    const g = P.green.hole, dx = g.x - B.x, dz = g.z - B.z, d = Math.hypot(dx, dz), near = d < 1.6;
+    if (B.st !== 'cup' && B.st !== 'in' && d > 0.7) track.a += Math.atan2(Math.sin(Math.atan2(dx, dz) - track.a), Math.cos(Math.atan2(dx, dz) - track.a)) * 0.02;
+    const b = near ? 1.5 : 2.3, h = near ? 0.95 : 1.15, k = near ? 0.6 : 0.35, y = SCENE.gh(B.x, B.z), mx = B.x + dx * k, mz = B.z + dz * k, m = Math.min(1, 3.5 / (Math.hypot(mx - B.x, mz - B.z) || 1));
+    const turn = Math.cos(Math.atan2(dx, dz) - track.a), away = turn < 0.6 && !near; // hole beside or behind us: watch the ball
+    const lx = away ? B.x + Math.sin(track.a) * 0.6 : B.x + (mx - B.x) * m, lz = away ? B.z + Math.cos(track.a) * 0.6 : B.z + (mz - B.z) * m, px = B.x - Math.sin(track.a) * b, pz = B.z - Math.cos(track.a) * b;
+    G.p = [px, Math.max(y + h, SCENE.gh(px, pz) + 0.35), pz]; G.l = [lx, SCENE.gh(lx, lz), lz];
+  }
+  function moveCam(dt, snap) {
+    const k = snap ? 1 : 1 - Math.exp(-dt * (phase === 'roll' ? 3.2 : phase === 'putt' ? 7 : 4.5));
+    for (let i = 0; i < 3; i++) { C.p[i] += (G.p[i] - C.p[i]) * k; C.l[i] += (G.l[i] - C.l[i]) * k; }
+    SCENE.cam.position.set(...C.p); SCENE.cam.lookAt(...C.l); SCENE.cam.updateMatrixWorld();
+  }
+
+  /* ---------- a putt ---------- */
+  function setPutt(green, x, z, o = {}) {
+    if (!P || P.green !== green) { SCENE.load(green); lastPath = null; }
+    const h = green.hole, D = Math.hypot(h.x - x, h.z - z), toHole = Math.atan2(h.x - x, h.z - z);
+    P = { green, x, z, D, ft: D / FT, base: o.aim0 ?? toHole, toHole, limit: o.limit || 1.1, best: o.best || null, name: o.name, tip: o.tip };
+    B = TR.newBall(x, z); aim = P.base; feels = 0; SCENE.placeBall(B, 0); SCENE.lineBall(aim); SCENE.pin(true);
+    SCENE.aimR.visible = SCENE.traceR.visible = SCENE.idealR.visible = false; SCENE.setPutter(B, aim, 0, false);
+    SCENE.lastR.visible = false; if (lastPath && level().last) SCENE.lastR.set(lastPath, 0.011);
+    enterRead('ball');
+  }
+  const best = () => P.best || (P.best = TR.solve(P.green, P.x, P.z));
+  const scored = () => mode === 'daily' || mode === 'nine';
+
+  function show(o) { for (const id of ['readBar', 'puttBar', 'result', 'gauge', 'aimText', 'feel']) $(id).toggleAttribute('hidden', !o.includes(id)); } // the gauge is an SVG, which has no hidden property
+  function say(t) { $('note').textContent = t || ''; }
+  function sign() {
+    const h = P.green.hole, D = Math.hypot(h.x - B.x, h.z - B.z);
+    $('signA').textContent = ftText(phase === 'read' || phase === 'putt' ? P.D : D);
+    $('signB').textContent = mode === 'daily' || mode === 'nine' ? `Hole ${set.i + 1} of ${set.list.length}, speed ${P.green.stimp}` : mode === 'trick' ? P.name : `Green speed ${P.green.stimp}`;
+    $('tiles').innerHTML = scored() ? set.list.map((_, i) => { const s = set.scores[i]; return `<i class="${s ? 'done ' + (s === 1 ? 'one' : '') : i === set.i ? 'now' : ''}">${s || (i === set.i && set.n ? set.n : '')}</i>`; }).join('') : '';
+  }
+
+  function enterRead(v) {
+    phase = 'read'; show(['readBar']); sign(); SCENE.aimR.visible = false; SCENE.setPutter(B, aim, 0, false); SCENE.pin(true); SCENE.feet(null); fx = null;
+    $('gridBtn').hidden = scored(); setGrid(grid && !scored()); viewFrom(v);
+    say(mode === 'trick' ? P.tip : scored() ? `Tap the green to feel the slope: ${FEELS - feels} left` : 'Tap the green to feel the slope. Drag to walk round.');
+  }
+  function setGrid(on) { grid = on; const a = P.toHole; SCENE.setGrid(on, [Math.sin(a), Math.cos(a)]); $('gridBtn').setAttribute('aria-pressed', on); }
+  function viewFrom(v) {
+    const h = P.green.hole, a = P.toHole, m = k => [P.x + (h.x - P.x) * k, P.z + (h.z - P.z) * k], tall = portrait(), D = P.D; let c;
+    if (v === 'side') { // stand on the low side, square to the line
+      c = m(0.5); const g = TR.grad(P.green, c[0], c[1], [0, 0]), L = [Math.cos(a), -Math.sin(a)], low = -(g[0] * L[0] + g[1] * L[1]) > 0 ? 1 : -1;
+      orbit = { x: c[0], z: c[1], a: a - low * (D > 6 ? 0.85 : Math.PI / 2), d: clamp(D * (tall ? 2.6 : 1.1), 3.2, 24), h: 0.6 + D * 0.16 };
+    } else if (v === 'hole') { c = m(0.75); orbit = { x: c[0], z: c[1], a: a + Math.PI, d: D * 0.25 + 2.6, h: 0.75 + D * 0.05 }; }
+    else { c = m(0.3); orbit = { x: c[0], z: c[1], a, d: D * 0.3 + 2.4, h: 0.8 + D * 0.05 }; if (P.base !== P.toHole) { orbit.a = P.base; orbit.d = 4.6; orbit.h = 2; } }
+    for (const b of $('views').children) if (b.dataset.v !== 'grid') b.setAttribute('aria-pressed', b.dataset.v === v);
+  }
+  function feelAt(sx, sy) {
+    const p = SCENE.pick(sx, sy); if (!p || TR.edge(P.green, p.x, p.z) > 0.8) return;
+    if (scored() && feels >= FEELS) { say('No checks left. Trust your eyes.'); return; }
+    feels++; const g = TR.grad(P.green, p.x, p.z, [0, 0]), m = Math.hypot(g[0], g[1]), pc = Math.round(m * 200) / 2;
+    fx = { x: p.x, z: p.z, g, m, pc }; SCENE.feet(fx); $('feel').hidden = false;
+    $('feel').textContent = pc < 0.5 ? 'Feels flat' : `About ${String(pc).replace('.5', '½').replace(/^0½/, '½')}% slope`;
+    if (scored()) say(`Tap the green to feel the slope: ${FEELS - feels} left`);
+  }
+
+  // Aiming and stroking are separate steps, so each has the whole screen and one can never be taken for the other.
+  function enterPutt(to = 'aim') {
+    phase = 'putt'; aiming = to === 'aim'; hold = 0; stroke = null; g0 = null; setGrid(false); SCENE.feet(null); fx = null;
+    show(level().meter && !aiming ? ['puttBar', 'gauge', 'aimText'] : ['puttBar', 'aimText']); $('toStroke').hidden = $('toRead').hidden = !aiming; $('toAim').hidden = aiming;
+    say(aiming ? 'Drag anywhere to aim, then set your line.' : S.stroke === 'true' ? 'Line set. Draw back anywhere, then stroke up through the ball.' : 'Line set. Pull back anywhere and let go.'); aimAt(aim); gauge();
+  }
+  function aimAt(a) {
+    aim = clamp(a, P.base - P.limit, P.base + P.limit); SCENE.lineBall(aim); SCENE.setPutter(B, aim, 0, !aiming);
+    const pts = []; for (let i = 0; i <= 24; i++) { const d = 0.05 + i * 0.055; pts.push([P.x + Math.sin(aim) * d, P.z + Math.cos(aim) * d]); }
+    SCENE.aimR.set(pts, 0.006, (i, n) => 1 - i / n);
+    const off = aim - P.toHole; let t = '';
+    if (Math.abs(off) < 0.7) { const c = Math.tan(off) * P.D / (TR.HOLE_R * 2), n = Math.abs(c), s = c > 0 ? 'left' : 'right';
+      t = n < 0.12 ? 'Dead centre' : n < 0.38 ? `Just inside ${s}` : n < 0.62 ? `${s === 'left' ? 'Left' : 'Right'} edge` : n < 8 ? `${String(Math.round(n * 2) / 2).replace('.5', '½')} cup${n >= 0.75 && n < 1.25 ? '' : 's'} outside ${s}`.replace(/^0½ cups/, '½ cup') : `${ftText(n * TR.HOLE_R * 2)} ${s} of the hole`; }
+    $('aimText').textContent = t;
+  }
+
+  /* ---------- the stroke ---------- */
+  const ballY = () => SCENE.project(P.x, P.z).y;
+  const scale = () => Math.max(1, 300 / Math.max(120, SCENE.size()[1] - ballY() - 12));
+  function gauge() {
+    const k = 1 / scale(), cur = stroke ? stroke.pull : 0; let s = '';
+    for (let i = 0; i <= 7; i++) { const y = i * 40 * k; s += `<path d="M${i % 2 ? 30 : 22} ${y}H40" stroke="#fff" stroke-width="${i % 2 ? 2 : 3}" opacity=".85"/>`; }
+    { // flag: the stroke that would just reach the hole if the green were flat
+      const need = Math.min(330, TR.flatStrike(P.green.stimp, P.D) / PACE) * k;
+      s += `<path d="M14 ${need}H42" stroke="#fff" stroke-width="3"/><path d="M14 ${need}v-22l-15 6 15 6" fill="#c8202b" stroke="#fff" stroke-width="1.5"/>`;
+      if (cur > 2) s += `<text x="4" y="${Math.min(cur, 330) * k + 24}" text-anchor="end" class="mt">${ftText(TR.flatRoll(P.green.stimp, cur * PACE))}</text>`;
+    }
+    if (lastPull) s += `<path d="M44 ${lastPull * k}l12 -6v12z" transform="translate(-14 0)" fill="#ffd23e"/>`;
+    if (cur > 2) s += `<rect x="37" y="0" width="5" height="${Math.min(cur, 330) * k}" fill="#c8202b"/><path d="M10 ${Math.min(cur, 330) * k}H42" stroke="#c8202b" stroke-width="5"/>`;
+    $('gauge').innerHTML = s;
+  }
+  function beginStroke(x, y, t) { stroke = { x0: x, y0: y, pull: 0, top: 0, topX: x, fwd: false, y, half: 0, prev: [0, t], k: scale() }; wake(); $('aimText').hidden = true; }
+  function moveStroke(x, y, t) {
+    const s = stroke, d = Math.max(0, (y - s.y0) * s.k), was = s.prev;
+    if (!s.fwd) { if (d >= s.top) { s.top = d; s.topX = x; } else if (s.top - d > 7) { s.fwd = true; s.low = d; s.half = 0; } }
+    else { if (d < s.low) s.low = d; else if (d - s.low > 9) { s.fwd = false; s.top = d; s.topX = x; } } // went back again: a new backswing
+    s.pull = d; SCENE.setPutter(B, aim, d * 0.0028, true);
+    if (S.stroke === 'true' && s.fwd) {
+      const cross = lv => was[0] > lv && d <= lv ? was[1] + (t - was[1]) * (was[0] - lv) / (was[0] - d) : 0;
+      if (!s.half) s.half = cross(s.top / 2);
+      const hit = cross(5);
+      if (hit && s.top > 9) {
+        // A smooth stroke swings like a pendulum. Rushing or slowing into the ball changes the strike.
+        const ratio = 95 / Math.max(12, hit - (s.half || hit - 95)), tempo = ratio > 1.7 ? clamp((ratio / 1.7) ** 0.2, 1, 1.15) : ratio < 0.6 ? clamp((ratio / 0.6) ** 0.25, 0.8, 1) : 1;
+        const path = Math.atan2(x - s.topX, s.top / s.k), face = -Math.sign(path) * clamp((Math.abs(path) - 0.07) * 0.11, 0, 0.028);
+        putt(s.top, tempo, face); return;
+      }
+    }
+    s.prev = [d, t]; gauge();
+  }
+  function endStroke() {
+    if (!stroke) return; const s = stroke;
+    if (S.stroke !== 'true' && s.pull > 9) { putt(s.pull, 1, 0); return; }
+    if (S.stroke === 'true' && s.top > 25) say('Stepped off. Draw back, then stroke up through the ball without letting go.');
+    stroke = null; SCENE.setPutter(B, aim, 0, true); $('aimText').hidden = false; gauge();
+  }
+  function putt(pull, tempo, face) {
+    const v0 = Math.min(8.2, pull * PACE) * tempo; lastPull = pull; stroke = null; phase = 'roll'; show([]); say(''); SCENE.aimR.visible = false; SCENE.pin(false);
+    track = { a: aim, path: [[P.x, P.z]], min: 9, side: 0, through: 0, pull, tempo, face, lip: 0, cup: 0, dirX: Math.sin(P.toHole), dirZ: Math.cos(P.toHole) }; trackN = 0; acc = 0; endT = 0;
+    TR.strike(B, aim + face, v0); sClick(v0); if (navigator.vibrate) navigator.vibrate(8);
+    if (scored()) { set.n++; persist(); } if (mode === 'trick') tries++;
+  }
+  function roll(dt) {
+    acc += Math.min(dt, 0.05); const h = P.green.hole;
+    while (acc >= 1 / 240 && B.st !== 'stop' && B.st !== 'in') {
+      TR.step(B, P.green, 1 / 240); acc -= 1 / 240; SCENE.placeBall(B, 1 / 240);
+      const dx = B.x - P.x, dz = B.z - P.z, along = dx * track.dirX + dz * track.dirZ, d = Math.hypot(B.x - h.x, B.z - h.z);
+      if (d < track.min) { track.min = d; track.side = dx * track.dirZ - dz * track.dirX; } if (along > P.D - 0.03) track.through = 1;
+      if (++trackN % 6 === 0 && B.st === 'roll') track.path.push([B.x, B.z]);
+      if (B.st === 'cup' && B.y < -0.01 && !track.cup) { track.cup = 1; sCup(); }
+      if (B.hit) { if (B.st === 'roll' || B.lip) sKnock(B.hit); B.hit = 0; }
+    }
+    if (trackN % 4 < 2) SCENE.traceR.set(track.path.slice(-690), 0.008, (i, n) => 0.12 + 0.5 * i / n);
+    track.through2 = (track.through2 || 0) + dt; SCENE.setPutter(TR.newBall(P.x, P.z), aim, -Math.min(0.25, track.through2 * 1.2) * Math.min(1, track.pull / 120), track.through2 < 0.5);
+    sign(); if (B.st === 'stop' || B.st === 'in') { endT += dt; if (endT > (B.st === 'in' ? 0.15 : 0.5)) finish(); }
+  }
+
+  /* ---------- after the putt ---------- */
+  function verdict(inHole, left) {
+    if (inHole) return P.ft >= 40 ? 'From downtown!' : P.ft >= 18 ? 'What a putt' : B.lip ? 'Round the houses, and in' : 'In the hole';
+    if (B.lip) return 'Lipped out'; if (left < 0.45) return 'Stone dead'; if (!track.through && track.min > 0.12) return 'Left it short'; if (track.min < 0.12) return 'Burned the edge';
+    return left < 1.1 ? 'Good effort' : 'Run it by';
+  }
+  function detail(left) {
+    const b = best(), out = [], cupSide = Math.abs(track.side) > TR.HOLE_R * 0.6 && track.min > 0.03; let s = `${ftText(left)} ${track.through ? 'past' : 'short'}`;
+    if (cupSide && mode !== 'trick') s += b && Math.abs(Math.tan(b.off || 0) * P.D) > 0.06 ? (Math.sign(track.side) === Math.sign(b.off) ? ', missed on the high side' : ', missed on the low side') : `, missed ${track.side > 0 ? 'left' : 'right'}`;
+    out.push(s + '.');
+    return out.join(' ');
+  }
+  function strokeNote() {
+    const o = []; if (track.tempo < 0.97) o.push(`You slowed into the ball and lost ${Math.round((1 - track.tempo) * 100)}% of the pace.`); if (track.tempo > 1.03) o.push(`A bit jabby: ${Math.round((track.tempo - 1) * 100)}% extra pace.`);
+    if (Math.abs(track.face) > 0.004) o.push(`${track.face > 0 ? 'Pulled' : 'Pushed'} it ${(Math.abs(track.face) * 57.3).toFixed(1)}° ${track.face > 0 ? 'left' : 'right'}.`);
+    return o.length ? o.join(' ') : S.stroke === 'true' ? 'Good stroke, started on your line.' : '';
+  }
+  function finish() {
+    phase = 'done'; const h = P.green.hole, inHole = B.st === 'in', left = Math.hypot(B.x - h.x, B.z - h.z); let title = verdict(inHole, left), text = inHole ? '' : detail(left); const acts = [];
+    if (inHole && navigator.vibrate) navigator.vibrate([12, 60, 20]);
+    if (scored()) {
+      let done = inHole; if (!inHole && left < 0.32) { set.n++; done = true; text += ' Tapped in.'; }
+      if (done) {
+        set.scores[set.i] = set.n; S.st.holes++; if (set.n === 1) S.st.one++; const ft = set.list[set.i].feet; S.st.sg += TR.tourAverage(ft) - set.n;
+        text = `${text} ${set.n === 1 ? 'One putt' : set.n + ' putts'} from ${ft} ft. A tour pro averages ${TR.tourAverage(ft).toFixed(2)}.`; set.cur = null; set.done = set.i + 1; persist();
+        acts.push([set.i + 1 < set.list.length ? 'Next green' : 'See your card', () => nextHole(), 1], ['Show the line', showLine]);
+      } else { set.cur = [B.x, B.z]; persist(); acts.push([`Putt again from ${ftText(left)}`, () => { const g = P.green; setPutt(g, B.x, B.z); }, 1]); }
+      sign();
+    } else if (mode === 'trick') {
+      if (inHole) { inRow++; const stars = inRow >= 2 ? 3 : tries <= 3 ? 2 : 1; const was = S.tricks[tn] || 0; if (stars > was) S.tricks[tn] = stars; save(); text = inRow >= 2 ? 'Twice running. No fluke. Three stars.' : `${tries === 1 ? 'First go' : `Took ${tries} tries`}. ${'One star,Two stars'.split(',')[stars - 1] || ''}. Do it again now for three.`; } else inRow = 0;
+      const again = ['Go again', () => { const t = P; setPutt(t.green, t.x, t.z, t0(t)); aim = track.aimWas ?? t.base; }, !inHole || inRow < 2];
+      acts.push(again); if (tn < TR.TRICKS.length - 1) acts.push(['Next trick', () => startTrick(tn + 1), inHole && inRow >= 2]); acts.push(['Show a line', showLine]);
+    } else {
+      acts.push([inHole ? 'New green' : 'Same putt again', inHole ? newPractice : samePutt, 1], [inHole ? 'Same putt again' : 'New green', inHole ? samePutt : newPractice], ['Show the line', showLine], ['Change length', pracSheet]);
+    }
+    track.aimWas = aim; lastPath = track.path.slice(-690); result(title, text, strokeNote(), acts, inHole);
+  }
+  const t0 = t => ({ aim0: t.base === t.toHole ? undefined : t.base, limit: t.limit, best: t.best, name: t.name, tip: t.tip });
+  function samePutt() { const a = aim; setPutt(P.green, P.x, P.z, t0(P)); aim = a; }
+  function result(title, text, note, acts, good) {
+    $('result').innerHTML = `<h2 class="${good ? 'in' : ''}">${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}${note ? `<p>${esc(note)}</p>` : ''}<div class="acts"></div>`;
+    buttons($('result').querySelector('.acts'), acts); show(['result']); say('');
+  }
+  function buttons(el, acts) { for (const [t, f, main] of acts) { const b = document.createElement('button'); b.textContent = t; if (main) b.className = 'go'; b.onclick = f; el.append(b); } }
+  function showLine() {
+    const b = best(); if (!b) return; SCENE.lastR.visible = false; const p = TR.run(P.green, P.x, P.z, b.ang, b.v0, { path: true }).path; SCENE.idealR.set(p.length > 690 ? p.filter((_, i) => i % 2 === 0) : p, 0.011, () => 0.95);
+    const h = P.green.hole, a = P.toHole; let far = P.D; for (const q of p) far = Math.max(far, Math.hypot(q[0] - P.x, q[1] - P.z));
+    orbit = { x: (P.x + h.x) / 2, z: (P.z + h.z) / 2, a: P.base === P.toHole ? a : P.base, d: 2.2 + far * 0.75, h: 1.6 + far * 0.55, up: -0.3 * far }; phase = 'line'; say('Yellow is a line that drops. White is yours.');
+  }
+
+  /* ---------- modes ---------- */
+  function persist() { if (mode === 'daily') S.daily = { key: set.key, level: set.level, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; if (mode === 'nine') S.nine = { seed: set.seed, level: set.level, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; save(); }
+  function playHole() {
+    const s = set.list[set.i], p = TR.makePutt(s.seed, s.feet); $('menu').hidden = true; $('hud').hidden = false;
+    if (set.cur) setPutt(p.green, set.cur[0], set.cur[1]); else setPutt(p.green, p.x, p.z, { best: p.best }); moveSnap();
+  }
+  function moveSnap() { camOrbit(orbit); moveCam(0, true); }
+  function nextHole() { if (set.i + 1 >= set.list.length) { card(); return; } set.i++; set.n = 0; set.cur = null; persist(); playHole(); }
+  function resume(d) { Object.assign(set, { level: LEVELS[d.level] ? d.level : 'normal', i: d.i, n: d.n, scores: d.scores.slice(), cur: d.cur, done: d.done || 0 }); if (set.done > set.i) { set.i = Math.min(set.done, set.list.length - 1); set.n = 0; set.cur = null; } }
+  function startDaily() {
+    const key = today(); mode = 'daily'; set = { key, level: S.level, list: TR.dailySet(key), i: 0, n: 0, scores: [], cur: null };
+    if (S.daily && S.daily.key === key) { resume(S.daily); if (S.daily.done >= set.list.length) { card(); return; } } playHole();
+  }
+  function startNine(fresh) {
+    mode = 'nine'; const old = !fresh && S.nine && S.nine.done < 9 ? S.nine : null, seed = old ? old.seed : Math.floor(Math.random() * 1e9);
+    set = { seed, level: S.level, list: TR.nineSet(seed), i: 0, n: 0, scores: [], cur: null }; if (old) resume(old); playHole();
+  }
+  function startTrick(i) { mode = 'trick'; tn = i; tries = 0; inRow = 0; closeSheet(); $('menu').hidden = true; $('hud').hidden = false; const p = TR.buildTrick(i); setPutt(p.green, p.x, p.z, p); moveSnap(); }
+  function newPractice() { mode = 'prac'; closeSheet(); $('menu').hidden = true; $('hud').hidden = false; const p = TR.makePutt(Math.floor(Math.random() * 1e9), S.prac.ft, { stimp: S.prac.sp }); setPutt(p.green, p.x, p.z, { best: p.best }); moveSnap(); }
+
+  function card() {
+    const tot = set.scores.reduce((a, b) => a + b, 0), avg = set.list.reduce((a, s) => a + TR.tourAverage(s.feet), 0), sg = avg - tot, daily = mode === 'daily';
+    if (daily && S.lastDone !== set.key) { S.streak = S.lastDone === yesterday() ? S.streak + 1 : 1; S.lastDone = set.key; }
+    if (!daily) { const o = S.bests[set.level]; if (o == null || tot < o) S.bests[set.level] = tot; } save();
+    const text = `True Roll, ${daily ? new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'nine holes'}, ${level().name}\n${set.scores.join(' ')} = ${tot} putts\n${sg >= 0 ? sg.toFixed(1) + ' better' : (-sg).toFixed(1) + ' worse'} than a tour pro`;
+    sheet(`<h2>${daily ? "Today's five" : 'Nine holes'}, ${level().name}</h2><div class="big"><div><b>${tot}</b>putts</div><div><b>${sg >= 0 ? '+' : ''}${sg.toFixed(1)}</b>against a tour pro</div>${daily ? `<div><b>${S.streak}</b>day streak</div>` : `<div><b>${S.bests[set.level]}</b>your ${level().name} best</div>`}</div>
+      <table class="sc"><tr>${set.list.map(s => `<th>${s.feet} ft</th>`).join('')}</tr><tr>${set.scores.map(s => `<td class="${s === 1 ? 'one' : ''}">${s}</td>`).join('')}</tr></table>${daily ? '<p>Same five greens for everyone. New ones at midnight.</p>' : ''}<div class="acts"></div>`,
+      [[window.APP ? 'Share my score' : 'Copy my score', e => send(text, e.target), daily], ...(daily ? [] : [['Another nine', () => { closeSheet(); startNine(true); }, 1]]), ['Menu', home]]);
+  }
+  // The installed app has a link to send and can open the phone's share menu. Anywhere else the text is copied.
+  async function send(text, btn) {
+    const url = window.APP ? window.APP.url : '';
+    if (url && navigator.share) { try { await navigator.share({ text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(url ? text + '\n' + url : text); btn.textContent = 'Copied'; } catch (e) { btn.textContent = 'Could not copy'; }
+  }
+  window.TrueRoll = { sheet, closeSheet, send, onMenu: () => mode === 'menu' && $('sheet').hidden };
+  function trickSheet() {
+    sheet(`<h2>Trick shots</h2><p>One star for holing it, two if it takes three tries or fewer, three for holing it twice running.</p><div class="tk">${TR.TRICKS.map((t, i) => `<button data-i="${i}"><b>${esc(t.name)}</b><span class="st" aria-label="${S.tricks[i] || 0} stars"><u>${'★'.repeat(S.tricks[i] || 0)}</u>${'★'.repeat(3 - (S.tricks[i] || 0))}</span></button>`).join('')}</div><div class="acts"></div>`, [['Close', closeSheet]]);
+    for (const b of $('card').querySelectorAll('[data-i]')) b.onclick = () => startTrick(+b.dataset.i);
+  }
+  function pracSheet() {
+    const chips = (k, a, f) => `<div class="chips" role="radiogroup" data-k="${k}">${a.map(v => `<button role="radio" aria-checked="${S.prac[k] === v[0]}" data-n="${v[0]}">${f(v)}</button>`).join('')}</div>`;
+    sheet(`<h2>Practice green</h2><p>How far?</p>${chips('ft', [[4], [6], [10], [15], [25], [40]], v => v[0] + ' ft')}<p>How quick is the green?</p>${chips('sp', [[8, 'Slow, 8'], [10, 'Medium, 10'], [12, 'Fast, 12']], v => v[1])}<div class="acts"></div>`, [['Putt', newPractice, 1], ['Close', closeSheet]]);
+    for (const g of $('card').querySelectorAll('.chips')) for (const b of g.children) b.onclick = () => { S.prac[g.dataset.k] = +b.dataset.n; save(); for (const c of g.children) c.setAttribute('aria-checked', c === b); };
+  }
+  function help(after) {
+    sheet(`<h2>How to putt</h2><ol><li><b>Read it</b>Walk round with the view buttons or by dragging. Tap the grass to stand there and feel the slope. The arrow points downhill, and the ball will drift that way, most of all as it slows.</li>
+      <li><b>Pick your line</b>Take your stance and drag anywhere to aim, then tap Set the line. You are choosing where the ball starts, not where it finishes.</li>
+      <li><b>${S.stroke === 'true' ? 'Stroke it' : 'Pull and release'}</b>${S.stroke === 'true' ? 'Put a finger anywhere, draw back, then stroke up through it in one smooth move. A longer backswing means more pace. Slow down into the ball and it comes up short. Swing across it and you push or pull it.' : 'Pull back from anywhere and let go. A longer pull means more pace.'}</li></ol>
+      <p><b>${level().name}</b> ${level().meter ? 'The meter shows how far your stroke would roll on the flat, and the flag marks a flat putt of this length. Add some for uphill, take some off for downhill. The yellow notch is your last backswing. ' : 'There is no power meter: pace is feel. '}${level().last ? 'The pale line is your last putt on this green.' : 'Nothing marks your last putt either.'}</p><div class="acts"></div>`, [['Got it', () => { closeSheet(); if (typeof after === 'function') after(); }, 1]]);
+  }
+  function sheet(html, acts) { $('card').innerHTML = html; buttons($('card').querySelector('.acts'), acts); $('sheet').hidden = false; $('sheet').scrollTop = 0; const f = $('card').querySelector('.acts button'); if (f) f.focus({ preventScroll: true }); }
+  function closeSheet() { $('sheet').hidden = true; }
+
+  function home() {
+    closeSheet(); mode = 'menu'; phase = 'menu'; $('hud').hidden = true; $('menu').hidden = false; const p = TR.makePutt(4242, 22); P = null; SCENE.load(p.green); P = { green: p.green, x: p.x, z: p.z, D: 6, base: 0 };
+    B = TR.newBall(p.x, p.z); SCENE.placeBall(B, 0); SCENE.pin(true, true); SCENE.setPutter(B, 0, 0, false); menu();
+  }
+  function menu() {
+    const d = S.daily && S.daily.key === today() ? S.daily : null, tot = d ? d.scores.reduce((a, b) => a + b, 0) : 0, stars = Object.values(S.tricks).reduce((a, b) => a + b, 0);
+    const dl = d ? (LEVELS[d.level] || LEVELS.normal).name : '';
+    for (const b of $('levels').children) b.setAttribute('aria-checked', b.dataset.l === levelKey()); $('lvNote').textContent = level().note;
+    $('dailySub').textContent = d ? (d.done >= 5 ? `Done in ${tot}, ${dl}. Back tomorrow` : `Carry on, hole ${Math.min(5, (d.done > d.i ? d.done : d.i) + 1)}, ${dl}`) : 'Same greens for everyone';
+    $('nineSub').textContent = S.nine && S.nine.done < 9 ? `Carry on, hole ${Math.min(9, (S.nine.done > S.nine.i ? S.nine.done : S.nine.i) + 1)}, ${(LEVELS[S.nine.level] || LEVELS.normal).name}` : S.bests[S.level] != null ? `Your ${level().name} best: ${S.bests[S.level]} putts` : 'Can you beat a tour pro?';
+    $('trickSub').textContent = `${stars} of ${TR.TRICKS.length * 3} stars`; $('strokeOpt').textContent = S.stroke === 'true' ? 'Stroke: back and through' : 'Stroke: pull and release'; $('soundOpt').textContent = S.sound ? 'Sound on' : 'Sound off';
+    $('stats').textContent = S.st.holes ? `${S.st.holes} green${S.st.holes === 1 ? '' : 's'} played, ${Math.round(S.st.one / S.st.holes * 100)}% one putts${S.streak ? `, ${S.streak} day streak` : ''}` : '';
+  }
+  const first = f => () => { wake(); if (!S.seen) { S.seen = 1; save(); help(f); } else f(); };
+  $('dailyBtn').onclick = first(startDaily); $('nineBtn').onclick = first(() => startNine(false)); $('trickBtn').onclick = first(trickSheet); $('pracBtn').onclick = first(pracSheet);
+  $('levels').onclick = e => { const l = e.target.dataset.l; if (l) { S.level = l; save(); menu(); } };
+  $('strokeOpt').onclick = () => { S.stroke = S.stroke === 'true' ? 'simple' : 'true'; save(); menu(); }; $('soundOpt').onclick = () => { S.sound = S.sound ? 0 : 1; save(); wake(); menu(); };
+  $('howOpt').onclick = $('helpBtn').onclick = () => help(); $('homeBtn').onclick = home; $('toPutt').onclick = $('toAim').onclick = () => enterPutt(); $('toStroke').onclick = () => enterPutt('stroke'); $('toRead').onclick = () => enterRead('ball');
+  $('views').onclick = e => { const v = e.target.dataset.v; if (v === 'grid') setGrid(!grid); else if (v) viewFrom(v); };
+
+  /* ---------- fingers, mouse, keys ---------- */
+  const pts = new Map();
+  view.addEventListener('pointerdown', e => {
+    wake(); try { view.setPointerCapture(e.pointerId); } catch (x) { /* synthetic pointer */ } pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (phase === 'putt' && pts.size === 1) { if (aiming) g0 = { t: 'aim', x: e.clientX }; else beginStroke(e.clientX, e.clientY, e.timeStamp); }
+    else if ((phase === 'read' || phase === 'line') && orbit) g0 = { t: 'orbit', x: e.clientX, y: e.clientY, moved: 0, pin: pts.size > 1 ? gap() : 0 };
+  });
+  const gap = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  view.addEventListener('pointermove', e => {
+    if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (stroke) { const l = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const c of l.length ? l : [e]) if (stroke) moveStroke(c.clientX, c.clientY, c.timeStamp); return; }
+    if (!g0) return;
+    if (g0.t === 'aim') { aimAt(aim - (e.clientX - g0.x) * AIM); g0.x = e.clientX; }
+    else if (pts.size > 1) { const k = gap(); if (g0.pin) orbit.d = clamp(orbit.d * g0.pin / k, 1.4, 24); g0.pin = k; g0.moved = 99; }
+    else { const dx = e.clientX - g0.x, dy = e.clientY - g0.y; g0.moved += Math.abs(dx) + Math.abs(dy); if (g0.moved > 7) { orbit.a -= dx * 0.006; orbit.h = clamp(orbit.h + dy * 0.012 * (1 + orbit.h * 0.4), 0.3, 11); for (const b of $('views').children) if (b.dataset.v !== 'grid') b.setAttribute('aria-pressed', false); } g0.x = e.clientX; g0.y = e.clientY; }
+  });
+  const up = e => { if (!pts.delete(e.pointerId)) return; if (stroke) endStroke(); else if (g0 && g0.t === 'orbit' && g0.moved <= 7 && phase === 'read' && e.type === 'pointerup' && !pts.size) feelAt(e.clientX, e.clientY); if (g0) { g0.pin = 0; if (pts.size) [g0.x, g0.y] = [...pts.values()][0]; else g0 = null; } };
+  view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
+  view.addEventListener('wheel', e => { if ((phase === 'read' || phase === 'line') && orbit) orbit.d = clamp(orbit.d * (1 + e.deltaY * 0.001), 1.4, 24); }, { passive: true });
+  addEventListener('keydown', e => {
+    if (!$('sheet').hidden) { if (e.key === 'Escape' && mode !== 'daily' && mode !== 'nine') closeSheet(); return; } if (phase !== 'putt' || e.target.tagName === 'BUTTON' && e.key === ' ') return;
+    if (aiming && e.key === 'Enter' && e.target.tagName !== 'BUTTON') { enterPutt('stroke'); return; }
+    if (!aiming && e.key === 'Escape') { enterPutt(); return; }
+    if (aiming && e.key === 'ArrowLeft') aimAt(aim + (e.shiftKey ? 0.02 : 0.003)); if (aiming && e.key === 'ArrowRight') aimAt(aim - (e.shiftKey ? 0.02 : 0.003));
+    if (e.key === ' ' && !aiming && !hold && !stroke) { e.preventDefault(); wake(); hold = 1; } });
+  addEventListener('keyup', e => { if (e.key === ' ' && hold) { const p = hold; hold = 0; if (phase === 'putt' && p > 9) putt(p, 1, 0); } });
+
+  /* ---------- every frame ---------- */
+  let last = 0;
+  function frame(ms) {
+    const dt = Math.min(0.1, (ms - last) / 1000 || 0.016); last = ms; now += dt;
+    if (hold && phase === 'putt') { hold = Math.min(330, hold + dt * 110); SCENE.setPutter(B, aim, hold * 0.0028, true); stroke = { pull: hold }; gauge(); stroke = null; }
+    if (phase === 'menu') camOrbit({ x: P.green.hole.x, z: P.green.hole.z, a: now * 0.06, d: portrait() ? 9 : 5.2, h: portrait() ? 2 : 1.5, up: portrait() ? -2.1 : 0.4 });
+    else if (phase === 'read' || phase === 'line') camOrbit(orbit); else if (phase === 'putt') camPutt(); else { if (phase === 'roll') roll(dt); if (phase !== 'putt') camRoll(); }
+    moveCam(dt); SCENE.render(dt);
+    if (fx && !$('feel').hidden) { const p = SCENE.project(fx.x, fx.z, 0.1); $('feel').style.left = clamp(p.x, 70, SCENE.size()[0] - 70) + 'px'; $('feel').style.top = p.y + 'px'; }
+    if (phase === 'putt') { const y = ballY(); $('gauge').style.top = y + 'px'; $('aimText').style.top = y + 26 + 'px'; }
+    requestAnimationFrame(frame);
+  }
+  document.querySelector('h1').querySelectorAll('span').forEach(s => { s.innerHTML = [...s.textContent].map(c => `<i>${c}</i>`).join(''); });
+  home(); camOrbit({ x: P.green.hole.x, z: P.green.hole.z, a: 0, d: 5.2, h: 1.5 }); moveCam(0, true); requestAnimationFrame(frame);
+}
