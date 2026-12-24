@@ -72,3 +72,8 @@ h1 span+span i{background-color:var(--red)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #gauge .mt{font:700 24px 'Barlow Condensed',sans-serif;fill:#fff;paint-order:stroke;stroke:#0009;stroke-width:4px}
 .card p b{font-size:20px}
+.lbh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px}.lbh b{font-size:26px}.lbh .chips{margin:0}
+.lb{width:100%;border-collapse:collapse;margin:6px 0 0}.lb td,.lb th{padding:7px 4px;border-top:2px solid var(--line);text-align:right;font-weight:600}.lb th{border:0;font-size:13px;color:#3d5a47;padding:2px 4px}.lb :is(td,th):nth-child(2){text-align:left;width:60%;overflow-wrap:anywhere}.lb td:first-child{text-align:left}
+.lb .me td{background:var(--deep);color:#fff}
+.ask{display:flex;gap:8px;margin:6px 0 10px}.ask input{flex:1;font:600 16px Barlow,sans-serif;color:var(--ink);background:#fff;border:2px solid var(--line);border-radius:6px;padding:0 12px;min-height:46px;-webkit-user-select:text;user-select:text}.ask button,#lbInv{background:var(--deep);color:#fff}#lbAsk label{font-size:15px;font-weight:600}
+.small{font-size:14px;color:#3d5a47}.bad{color:var(--red);font-weight:700}

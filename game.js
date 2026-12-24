@@ -7,7 +7,7 @@
   const AIM = 0.0009;       // radians of aim for each pixel dragged
 
   /* ---------- saved on this device ---------- */
-  const KEY = 'trueroll1', S = { level: 'normal', bests: {}, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, prac: { ft: 10, sp: 10 } };
+  const KEY = 'trueroll1', S = { name: '', grp: '', uid: '', queue: [], sent: 0, level: 'normal', bests: {}, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, prac: { ft: 10, sp: 10 } };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* no storage: play without saving */ }
   if (S.best != null) { S.bests.normal = S.best; S.best = null; } // scores from before there were levels
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* same */ } };
@@ -21,6 +21,7 @@
     normal: { name: 'Normal', meter: false, last: true, note: 'A shadow line of your last putt. Pace is all feel.' },
     pro: { name: 'Pro', meter: false, last: false, note: 'No meter, no shadow line. Just you and the green.' }
   };
+  const DAILY = 'normal'; // everyone plays Today's five on the same level
   // A scored round keeps the level it started on, so every score on a card was made with the same help.
   const levelKey = () => scored() && set && LEVELS[set.level] ? set.level : LEVELS[S.level] ? S.level : 'normal', level = () => LEVELS[levelKey()];
 
@@ -214,6 +215,7 @@
     phase = 'done'; const h = P.green.hole, inHole = B.st === 'in', left = Math.hypot(B.x - h.x, B.z - h.z); let title = verdict(inHole, left), text = inHole ? '' : detail(left); const acts = [];
     if (inHole && navigator.vibrate) navigator.vibrate([12, 60, 20]);
     if (scored()) {
+      if (set.n === 1) set.near[set.i] = inHole ? 0 : Math.round(left / FT * 10) / 10; // splits ties on the leaderboard
       let done = inHole; if (!inHole && left < 0.32) { set.n++; done = true; text += ' Tapped in.'; }
       if (done) {
         set.scores[set.i] = set.n; S.st.holes++; if (set.n === 1) S.st.one++; const ft = set.list[set.i].feet; S.st.sg += TR.tourAverage(ft) - set.n;
@@ -244,21 +246,21 @@
   }
 
   /* ---------- modes ---------- */
-  function persist() { if (mode === 'daily') S.daily = { key: set.key, level: set.level, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; if (mode === 'nine') S.nine = { seed: set.seed, level: set.level, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; save(); }
+  function persist() { if (mode === 'daily') S.daily = { key: set.key, level: set.level, near: set.near, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; if (mode === 'nine') S.nine = { seed: set.seed, level: set.level, near: set.near, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; save(); }
   function playHole() {
     const s = set.list[set.i], p = TR.makePutt(s.seed, s.feet); $('menu').hidden = true; $('hud').hidden = false;
     if (set.cur) setPutt(p.green, set.cur[0], set.cur[1]); else setPutt(p.green, p.x, p.z, { best: p.best }); moveSnap();
   }
   function moveSnap() { camOrbit(orbit); moveCam(0, true); }
   function nextHole() { if (set.i + 1 >= set.list.length) { card(); return; } set.i++; set.n = 0; set.cur = null; persist(); playHole(); }
-  function resume(d) { Object.assign(set, { level: LEVELS[d.level] ? d.level : 'normal', i: d.i, n: d.n, scores: d.scores.slice(), cur: d.cur, done: d.done || 0 }); if (set.done > set.i) { set.i = Math.min(set.done, set.list.length - 1); set.n = 0; set.cur = null; } }
+  function resume(d) { Object.assign(set, { level: LEVELS[d.level] ? d.level : 'normal', near: (d.near || []).slice(), i: d.i, n: d.n, scores: d.scores.slice(), cur: d.cur, done: d.done || 0 }); if (set.done > set.i) { set.i = Math.min(set.done, set.list.length - 1); set.n = 0; set.cur = null; } }
   function startDaily() {
-    const key = today(); mode = 'daily'; set = { key, level: S.level, list: TR.dailySet(key), i: 0, n: 0, scores: [], cur: null };
+    const key = today(); mode = 'daily'; set = { key, level: DAILY, near: [], list: TR.dailySet(key), i: 0, n: 0, scores: [], cur: null };
     if (S.daily && S.daily.key === key) { resume(S.daily); if (S.daily.done >= set.list.length) { card(); return; } } playHole();
   }
   function startNine(fresh) {
     mode = 'nine'; const old = !fresh && S.nine && S.nine.done < 9 ? S.nine : null, seed = old ? old.seed : Math.floor(Math.random() * 1e9);
-    set = { seed, level: S.level, list: TR.nineSet(seed), i: 0, n: 0, scores: [], cur: null }; if (old) resume(old); playHole();
+    set = { seed, level: S.level, near: [], list: TR.nineSet(seed), i: 0, n: 0, scores: [], cur: null }; if (old) resume(old); playHole();
   }
   function startTrick(i) { mode = 'trick'; tn = i; tries = 0; inRow = 0; closeSheet(); $('menu').hidden = true; $('hud').hidden = false; const p = TR.buildTrick(i); setPutt(p.green, p.x, p.z, p); moveSnap(); }
   function newPractice() { mode = 'prac'; closeSheet(); $('menu').hidden = true; $('hud').hidden = false; const p = TR.makePutt(Math.floor(Math.random() * 1e9), S.prac.ft, { stimp: S.prac.sp }); setPutt(p.green, p.x, p.z, { best: p.best }); moveSnap(); }
@@ -266,15 +268,58 @@
   function card() {
     const tot = set.scores.reduce((a, b) => a + b, 0), avg = set.list.reduce((a, s) => a + TR.tourAverage(s.feet), 0), sg = avg - tot, daily = mode === 'daily';
     if (daily && S.lastDone !== set.key) { S.streak = S.lastDone === yesterday() ? S.streak + 1 : 1; S.lastDone = set.key; }
+    if (daily && set.level === DAILY && S.sent !== set.key) { // rounds finished before ties were split have no distances: they rank last among equals
+      S.sent = set.key; S.queue.push({ k: set.key, s: set.scores.slice(), m: set.list.reduce((a, _, i) => a + (set.near[i] ?? 199), 0) }); }
     if (!daily) { const o = S.bests[set.level]; if (o == null || tot < o) S.bests[set.level] = tot; } save();
     const text = `True Roll, ${daily ? new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : 'nine holes'}, ${level().name}\n${set.scores.join(' ')} = ${tot} putts\n${sg >= 0 ? sg.toFixed(1) + ' better' : (-sg).toFixed(1) + ' worse'} than a tour pro`;
     sheet(`<h2>${daily ? "Today's five" : 'Nine holes'}, ${level().name}</h2><div class="big"><div><b>${tot}</b>putts</div><div><b>${sg >= 0 ? '+' : ''}${sg.toFixed(1)}</b>against a tour pro</div>${daily ? `<div><b>${S.streak}</b>day streak</div>` : `<div><b>${S.bests[set.level]}</b>your ${level().name} best</div>`}</div>
-      <table class="sc"><tr>${set.list.map(s => `<th>${s.feet} ft</th>`).join('')}</tr><tr>${set.scores.map(s => `<td class="${s === 1 ? 'one' : ''}">${s}</td>`).join('')}</tr></table>${daily ? '<p>Same five greens for everyone. New ones at midnight.</p>' : ''}<div class="acts"></div>`,
+      <table class="sc"><tr>${set.list.map(s => `<th>${s.feet} ft</th>`).join('')}</tr><tr>${set.scores.map(s => `<td class="${s === 1 ? 'one' : ''}">${s}</td>`).join('')}</tr></table>${daily ? `${set.level === DAILY ? '' : '<p>You started this before everyone moved to Normal, so it is not on the leaderboard. Tomorrow counts.</p>'}<div id="lb"></div><p>Same five greens for everyone. New ones at midnight.</p>` : ''}<div class="acts"></div>`,
       [[window.APP ? 'Share my score' : 'Copy my score', e => send(text, e.target), daily], ...(daily ? [] : [['Another nine', () => { closeSheet(); startNine(true); }, 1]]), ['Menu', home]]);
+    if (daily) lbDraw($('lb'), set.key);
   }
+  /* ---------- the leaderboard for Today's five (only in the app, which has a server to ask) ---------- */
+  const LB = window.APP && window.APP.scores; let sending = null, lbAll = false;
+  const uid = () => { if (!/^[a-z0-9]{20}$/.test(S.uid)) { S.uid = [...crypto.getRandomValues(new Uint8Array(20))].map(b => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join(''); save(); } return S.uid; };
+  // Scores wait here until there is a name and a signal. Returns the server's complaint about a name or group, if any.
+  function flush() {
+    if (!LB || !S.name || !S.queue.length) return Promise.resolve(''); if (sending) return sending;
+    return sending = (async () => { let bad = '';
+      try { for (const q of S.queue.slice()) { const r = await fetch(LB + '/score', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...q, uid: uid(), name: S.name, g: S.grp }) });
+        if (r.status === 422) { bad = (await r.json()).error; break; } if (r.ok || r.status === 400) { S.queue = S.queue.filter(x => x !== q); save(); } } } catch (e) { /* no signal: try again later */ }
+      sending = null; return bad; })();
+  }
+  // A new name or group is sent with today's score again: the server keeps the first score and updates the rest.
+  function resend() { const d = S.daily; if (d && d.done >= 5 && d.level === DAILY && S.sent === d.key && !S.queue.some(q => q.k === d.key)) S.queue.push({ k: d.key, s: d.scores, m: d.scores.reduce((a, _, i) => a + ((d.near || [])[i] ?? 199), 0) }); save(); }
+  async function lbDraw(el, k, msg = '') {
+    if (!el) return; if (!LB) { el.hidden = true; return; } const g = S.grp && !lbAll ? S.grp : '';
+    const field = (id, label, val, max, btn) => `<label for="${id}">${label}</label><div class="ask"><input id="${id}" maxlength="${max}" value="${esc(val)}" autocomplete="off" autocapitalize="${id === 'lbGrp' ? 'characters' : 'words'}"><button id="${id}Ok">${btn}</button></div>`;
+    el.innerHTML = `<div class="lbh"><b>Leaderboard</b><div class="chips"><button id="lbE" aria-checked="${!g}" role="radio">Everyone</button><button id="lbG" aria-checked="${!!g}" role="radio">${S.grp ? esc(S.grp) : 'My group'}</button></div></div>${msg ? `<p class="bad">${esc(msg)}</p>` : ''}<div id="lbRows"><p>Loading</p></div><div id="lbAsk">${S.name ? '' : field('lbName', 'Add a nickname to join the board. Everyone can see it.', '', 16, 'Join')}</div>`;
+    const ask = $('lbAsk'), rows = $('lbRows');
+    const wire = () => {
+      if ($('lbNameOk')) $('lbNameOk').onclick = async () => { const v = $('lbName').value.trim(), old = S.name; if (!v) return; S.name = v; resend(); const bad = await flush(); if (bad) { S.name = bad === 'name' ? old : S.name; if (bad === 'group') S.grp = ''; save(); } lbDraw(el, k, bad ? `Please pick another ${bad}.` : ''); };
+      if ($('lbGrpOk')) $('lbGrpOk').onclick = async () => { const old = S.grp; S.grp = $('lbGrp').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12); lbAll = !S.grp; resend(); const bad = await flush(); if (bad === 'group') { S.grp = old; save(); } lbDraw(el, k, bad ? `Please pick another ${bad}.` : ''); };
+      for (const i of ask.querySelectorAll('input')) i.onkeydown = e => { if (e.key === 'Enter') $(i.id + 'Ok').click(); };
+      if ($('lbInv')) $('lbInv').onclick = e => send(`Join my True Roll group: ${S.grp}. Same five putts for everyone, every day.`, e.target, '#g=' + S.grp);
+    };
+    const edit = () => { ask.innerHTML = field('lbGrp', 'Group code. Pick any word and give it to your friends. Leave it empty for no group.', S.grp, 12, 'Save') + (S.name ? field('lbName', 'Your nickname', S.name, 16, 'Save') : '') + (S.grp ? '<button id="lbInv">Invite friends to this group</button>' : ''); wire(); };
+    $('lbE').onclick = () => { lbAll = true; lbDraw(el, k); }; $('lbG').onclick = () => { if (S.grp && lbAll) { lbAll = false; lbDraw(el, k); } else edit(); }; wire();
+    try {
+      await flush(); const r = await fetch(`${LB}/board?k=${k}&g=${g}&uid=${uid()}`); if (!r.ok) throw 0; const d = await r.json(); if (!rows.isConnected) return;
+      const line = x => `<tr class="${x.me ? 'me' : ''}"><td>${+x.rank}</td><td>${esc(x.name)}</td><td>${+x.v}</td><td>${x.m < 199 ? (+x.m).toFixed(1) + ' ft' : ''}</td></tr>`;
+      rows.innerHTML = d.n ? `<table class="lb"><tr><th></th><th>Player</th><th>Putts</th><th>Left</th></tr>${d.top.map(line).join('')}${d.you && !d.top.some(x => x.me) ? line(d.you) : ''}</table><p class="small">${+d.n} player${d.n === 1 ? '' : 's'}${g ? ' in ' + esc(g) : ''}. Level on putts, the least left by your five first putts wins.</p>` : `<p>No scores yet${g ? ' in ' + esc(g) : ''}. Be the first.</p>`;
+    } catch (e) { if (rows.isConnected) rows.innerHTML = '<p>The leaderboard needs a signal. Your score is saved and will be sent next time.</p>'; }
+  }
+  function boardSheet(k = today()) {
+    sheet(`<h2>Today's five</h2><div class="chips" role="radiogroup"><button id="lbT" role="radio" aria-checked="${k === today()}">Today</button><button id="lbY" role="radio" aria-checked="${k !== today()}">Yesterday</button></div><div id="lb"></div><div class="acts"></div>`, [['Close', closeSheet]]);
+    $('lbT').onclick = () => boardSheet(); $('lbY').onclick = () => boardSheet(yesterday()); lbDraw($('lb'), k);
+  }
+  $('boardBtn').hidden = !LB; $('boardBtn').onclick = () => boardSheet();
+  { const m = /^#g=([A-Za-z0-9]{1,12})$/.exec(location.hash); if (LB && m) { S.grp = m[1].toUpperCase(); resend(); history.replaceState(null, '', location.pathname); } }
+  addEventListener('online', flush); flush();
+
   // The installed app has a link to send and can open the phone's share menu. Anywhere else the text is copied.
-  async function send(text, btn) {
-    const url = window.APP ? window.APP.url : '';
+  async function send(text, btn, hash = '') {
+    const url = window.APP ? window.APP.url + hash : '';
     if (url && navigator.share) { try { await navigator.share({ text, url }); return; } catch (e) { if (e.name === 'AbortError') return; } }
     try { await navigator.clipboard.writeText(url ? text + '\n' + url : text); btn.textContent = 'Copied'; } catch (e) { btn.textContent = 'Could not copy'; }
   }
@@ -305,7 +350,7 @@
     const d = S.daily && S.daily.key === today() ? S.daily : null, tot = d ? d.scores.reduce((a, b) => a + b, 0) : 0, stars = Object.values(S.tricks).reduce((a, b) => a + b, 0);
     const dl = d ? (LEVELS[d.level] || LEVELS.normal).name : '';
     for (const b of $('levels').children) b.setAttribute('aria-checked', b.dataset.l === levelKey()); $('lvNote').textContent = level().note;
-    $('dailySub').textContent = d ? (d.done >= 5 ? `Done in ${tot}, ${dl}. Back tomorrow` : `Carry on, hole ${Math.min(5, (d.done > d.i ? d.done : d.i) + 1)}, ${dl}`) : 'Same greens for everyone';
+    $('dailySub').textContent = d ? (d.done >= 5 ? `Done in ${tot}, ${dl}. Back tomorrow` : `Carry on, hole ${Math.min(5, (d.done > d.i ? d.done : d.i) + 1)}, ${dl}`) : 'Same for everyone, on Normal';
     $('nineSub').textContent = S.nine && S.nine.done < 9 ? `Carry on, hole ${Math.min(9, (S.nine.done > S.nine.i ? S.nine.done : S.nine.i) + 1)}, ${(LEVELS[S.nine.level] || LEVELS.normal).name}` : S.bests[S.level] != null ? `Your ${level().name} best: ${S.bests[S.level]} putts` : 'Can you beat a tour pro?';
     $('trickSub').textContent = `${stars} of ${TR.TRICKS.length * 3} stars`; $('strokeOpt').textContent = S.stroke === 'true' ? 'Stroke: back and through' : 'Stroke: pull and release'; $('soundOpt').textContent = S.sound ? 'Sound on' : 'Sound off';
     $('stats').textContent = S.st.holes ? `${S.st.holes} green${S.st.holes === 1 ? '' : 's'} played, ${Math.round(S.st.one / S.st.holes * 100)}% one putts${S.streak ? `, ${S.streak} day streak` : ''}` : '';

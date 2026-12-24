@@ -1,5 +1,5 @@
 /* True Roll, installed app: offline play, updates, sharing and the install help. Runs before game.js. */
-window.APP = { url: location.origin + location.pathname.replace(/index\.html$/, '') };
+window.APP = { url: location.origin + location.pathname.replace(/index\.html$/, ''), scores: 'https://true-roll-scores-production.up.railway.app' };
 if ('serviceWorker' in navigator) {
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').catch(() => {});
