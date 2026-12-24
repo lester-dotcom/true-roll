@@ -7,7 +7,7 @@
   const AIM = 0.0009;       // radians of aim for each pixel dragged
 
   /* ---------- saved on this device ---------- */
-  const KEY = 'trueroll1', S = { name: '', grp: '', uid: '', queue: [], sent: 0, level: 'normal', bests: {}, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, prac: { ft: 10, sp: 10 } };
+  const KEY = 'trueroll1', S = { name: '', grp: '', uid: '', queue: [], sent: 0, level: 'normal', bests: {}, bowls: {}, bowl: null, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, prac: { ft: 10, sp: 10 } };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* no storage: play without saving */ }
   if (S.best != null) { S.bests.normal = S.best; S.best = null; } // scores from before there were levels
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* same */ } };
@@ -23,7 +23,7 @@
   };
   const DAILY = 'normal'; // everyone plays Today's five on the same level
   // A scored round keeps the level it started on, so every score on a card was made with the same help.
-  const levelKey = () => scored() && set && LEVELS[set.level] ? set.level : LEVELS[S.level] ? S.level : 'normal', level = () => LEVELS[levelKey()];
+  const levelKey = () => counted() && set && LEVELS[set.level] ? set.level : LEVELS[S.level] ? S.level : 'normal', level = () => LEVELS[levelKey()];
 
   /* ---------- sound ---------- */
   let ac = null;
@@ -34,13 +34,16 @@
   }
   const sClick = v => { const k = clamp(v / 5, 0.15, 1); tone(2100, 0.035, 0.22 * k, 'triangle', 0, 900); tone(420, 0.06, 0.3 * k, 'sine', 0, 180); };
   const sCup = () => { tone(520, 0.09, 0.35, 'triangle', 0, 240); tone(430, 0.08, 0.22, 'triangle', 0.1, 210); tone(380, 0.07, 0.13, 'triangle', 0.18, 200); tone(350, 0.06, 0.07, 'triangle', 0.24, 200); };
+  const sPins = v => { const k = clamp(v / 3, 0.12, 1); for (let i = 0; i < 3; i++) tone(1250 + Math.random() * 900, 0.05 + Math.random() * 0.04, 0.2 * k, 'triangle', i * 0.012, 420); };
+  const sBall = v => { const k = clamp(v / 3, 0.15, 1); tone(3100, 0.03, 0.3 * k, 'triangle', 0, 1700); tone(1500, 0.045, 0.22 * k, 'sine', 0, 700); };
   const sKnock = v => tone(300, 0.07, clamp(v / 3, 0.05, 0.4), 'triangle', 0, 150);
 
   /* ---------- state ---------- */
-  let mode = 'menu';   // menu, daily, nine, trick, prac
+  let mode = 'menu';   // menu, daily, nine, trick, prac, bowl
   let phase = 'menu';  // menu, read, putt, roll, done
   let P = null;        // the putt: green, x, z, base (direction to the hole), D, ft, best
   let B = TR.newBall(0, 0), aim = 0, feels = 0, grid = false, set = null, tn = 0, tries = 0, inRow = 0, slow = 0;
+  let table = TR.newTable({}); // other balls and pins on the green
   let aiming = true, hold = 0, g0 = null; // the step within a putt, a held space bar, the current drag
   let stroke = null, lastPull = 0, lastPath = null, fx = null, orbit = null, acc = 0, track = null, trackN = 0, endT = 0, now = 0;
   const ftText = m => { const f = m / FT; return f < 1.95 ? Math.max(1, Math.round(f * 12)) + ' in' : f < 10 ? (Math.round(f * 2) / 2 + ' ft').replace('.5', '½') : Math.round(f) + ' ft'; };
@@ -53,11 +56,15 @@
     G.p = [px, Math.max(cy + o.h, SCENE.gh(px, pz) + 0.28), pz]; G.l = [o.x, cy + (o.up || 0), o.z];
   }
   function camPutt() {
-    const off = aim - P.base, a = P.base + off - clamp(off, -0.28, 0.28) * 0.55, B0 = 2.3, H0 = 1.25 + P.D * 0.022;
+    const off = aim - P.base, a = P.base + off - clamp(off, -0.28, 0.28) * 0.55, near = table.balls.length > 0, B0 = near ? 1.45 : 2.3, H0 = near ? 0.95 : 1.25 + P.D * 0.022;
     const px = P.x - Math.sin(a) * B0, pz = P.z - Math.cos(a) * B0, y = SCENE.gh(P.x, P.z) + H0, half = SCENE.cam.fov * Math.PI / 360;
     const pitch = Math.atan2(H0, B0) - Math.atan((portrait() ? 0.2 : 0.12) * Math.tan(half)); G.p = [px, y, pz]; G.l = [px + Math.sin(a) * 5, y - Math.tan(pitch) * 5, pz + Math.cos(a) * 5];
   }
   function camRoll() {
+    if (table.balls.length) { camOrbit({ x: (P.x + P.green.hole.x) / 2, z: (P.z + P.green.hole.z) / 2, a: P.base * 0.5 + P.toHole * 0.5, d: 1.5 + P.D * 0.7, h: 1.35, up: -0.25 }); return; } // stand back and watch every ball
+    if (table.pins.length) { // follow the ball, then stop short and watch the pins
+      const h = P.green.hole, a = P.toHole, go = clamp((B.x - P.x) * Math.sin(a) + (B.z - P.z) * Math.cos(a), 0, P.D - 0.75); camOrbit({ x: P.x + Math.sin(a) * (go + 0.75), z: P.z + Math.cos(a) * (go + 0.75), a, d: 1.75, h: 0.85, up: portrait() ? -0.12 : 0 }); return;
+    }
     const g = P.green.hole, dx = g.x - B.x, dz = g.z - B.z, d = Math.hypot(dx, dz), near = d < 1.6;
     if (B.st !== 'cup' && B.st !== 'in' && d > 0.7) track.a += Math.atan2(Math.sin(Math.atan2(dx, dz) - track.a), Math.cos(Math.atan2(dx, dz) - track.a)) * 0.02;
     const b = near ? 1.5 : 2.3, h = near ? 0.95 : 1.15, k = near ? 0.6 : 0.35, y = SCENE.gh(B.x, B.z), mx = B.x + dx * k, mz = B.z + dz * k, m = Math.min(1, 3.5 / (Math.hypot(mx - B.x, mz - B.z) || 1));
@@ -76,27 +83,28 @@
     if (!P || P.green !== green) { SCENE.load(green); lastPath = null; }
     const h = green.hole, D = Math.hypot(h.x - x, h.z - z), toHole = Math.atan2(h.x - x, h.z - z);
     P = { green, x, z, D, ft: D / FT, base: o.aim0 ?? toHole, toHole, limit: o.limit || 1.1, best: o.best || null, name: o.name, tip: o.tip };
-    B = TR.newBall(x, z); aim = P.base; feels = 0; SCENE.placeBall(B, 0); SCENE.lineBall(aim); SCENE.pin(true);
+    B = TR.newBall(x, z); aim = P.base; feels = 0; table = TR.newTable(green, o.pins); SCENE.setTable(table); SCENE.placeBall(B, 0); SCENE.lineBall(aim); SCENE.pin(true);
     SCENE.aimR.visible = SCENE.traceR.visible = SCENE.idealR.visible = false; SCENE.setPutter(B, aim, 0, false);
     SCENE.lastR.visible = false; if (lastPath && level().last) SCENE.lastR.set(lastPath, 0.011);
     enterRead('ball');
   }
   const best = () => P.best || (P.best = TR.solve(P.green, P.x, P.z));
-  const scored = () => mode === 'daily' || mode === 'nine';
+  const scored = () => mode === 'daily' || mode === 'nine', counted = () => scored() || mode === 'bowl'; // counted: a score is kept, so looks are limited
 
   function show(o) { for (const id of ['readBar', 'puttBar', 'result', 'gauge', 'aimText', 'feel']) $(id).toggleAttribute('hidden', !o.includes(id)); } // the gauge is an SVG, which has no hidden property
   function say(t) { $('note').textContent = t || ''; }
   function sign() {
     const h = P.green.hole, D = Math.hypot(h.x - B.x, h.z - B.z);
     $('signA').textContent = ftText(phase === 'read' || phase === 'putt' ? P.D : D);
-    $('signB').textContent = mode === 'daily' || mode === 'nine' ? `Hole ${set.i + 1} of ${set.list.length}, speed ${P.green.stimp}` : mode === 'trick' ? P.name : `Green speed ${P.green.stimp}`;
+    $('signB').textContent = mode === 'daily' || mode === 'nine' ? `Hole ${set.i + 1} of ${set.list.length}, speed ${P.green.stimp}` : mode === 'trick' ? P.name : mode === 'bowl' ? `Frame ${set.f + 1} of 5, ${P.name.toLowerCase()}` : `Green speed ${P.green.stimp}`;
+    if (mode === 'bowl') { $('tiles').innerHTML = frames(set.f); return; }
     $('tiles').innerHTML = scored() ? set.list.map((_, i) => { const s = set.scores[i]; return `<i class="${s ? 'done ' + (s === 1 ? 'one' : '') : i === set.i ? 'now' : ''}">${s || (i === set.i && set.n ? set.n : '')}</i>`; }).join('') : '';
   }
 
   function enterRead(v) {
     phase = 'read'; show(['readBar']); sign(); SCENE.aimR.visible = false; SCENE.setPutter(B, aim, 0, false); SCENE.pin(true); SCENE.feet(null); fx = null;
-    $('gridBtn').hidden = scored(); setGrid(grid && !scored()); viewFrom(v);
-    say(mode === 'trick' ? P.tip : scored() ? `Tap the green to feel the slope: ${FEELS - feels} left` : 'Tap the green to feel the slope. Drag to walk round.');
+    $('gridBtn').hidden = counted(); setGrid(grid && !counted()); $('views').querySelector('[data-v=hole]').textContent = mode === 'bowl' ? 'Behind pins' : 'Behind hole'; viewFrom(v);
+    say(mode === 'trick' || P.tip ? P.tip : counted() ? `Tap the green to feel the slope: ${FEELS - feels} left` : 'Tap the green to feel the slope. Drag to walk round.');
   }
   function setGrid(on) { grid = on; const a = P.toHole; SCENE.setGrid(on, [Math.sin(a), Math.cos(a)]); $('gridBtn').setAttribute('aria-pressed', on); }
   function viewFrom(v) {
@@ -110,11 +118,11 @@
   }
   function feelAt(sx, sy) {
     const p = SCENE.pick(sx, sy); if (!p || TR.edge(P.green, p.x, p.z) > 0.8) return;
-    if (scored() && feels >= FEELS) { say('No checks left. Trust your eyes.'); return; }
+    if (counted() && feels >= FEELS) { say('No checks left. Trust your eyes.'); return; }
     feels++; const g = TR.grad(P.green, p.x, p.z, [0, 0]), m = Math.hypot(g[0], g[1]), pc = Math.round(m * 200) / 2;
     fx = { x: p.x, z: p.z, g, m, pc }; SCENE.feet(fx); $('feel').hidden = false;
     $('feel').textContent = pc < 0.5 ? 'Feels flat' : `About ${String(pc).replace('.5', '½').replace(/^0½/, '½')}% slope`;
-    if (scored()) say(`Tap the green to feel the slope: ${FEELS - feels} left`);
+    if (counted()) say(`Tap the green to feel the slope: ${FEELS - feels} left`);
   }
 
   // Aiming and stroking are separate steps, so each has the whole screen and one can never be taken for the other.
@@ -130,6 +138,11 @@
     const off = aim - P.toHole; let t = '';
     if (Math.abs(off) < 0.7) { const c = Math.tan(off) * P.D / (TR.HOLE_R * 2), n = Math.abs(c), s = c > 0 ? 'left' : 'right';
       t = n < 0.12 ? 'Dead centre' : n < 0.38 ? `Just inside ${s}` : n < 0.62 ? `${s === 'left' ? 'Left' : 'Right'} edge` : n < 8 ? `${String(Math.round(n * 2) / 2).replace('.5', '½')} cup${n >= 0.75 && n < 1.25 ? '' : 's'} outside ${s}`.replace(/^0½ cups/, '½ cup') : `${ftText(n * TR.HOLE_R * 2)} ${s} of the hole`; }
+    if (table.pins.length) { const c = Math.tan(off) * P.D, n = Math.abs(c), s = c > 0 ? 'left' : 'right'; t = Math.abs(off) > 0.7 ? '' : n < 0.01 ? 'Straight at the front pin' : `${ftText(n)} ${s} of the front pin`; }
+    if (table.balls.length) { // how much of the first ball you are hitting, in snooker terms
+      const o = table.balls[table.balls.length - 1], c = Math.sin(aim - Math.atan2(o.x - P.x, o.z - P.z)) * Math.hypot(o.x - P.x, o.z - P.z) / (2 * TR.BALL_R), n = 1 - Math.abs(c);
+      t = n <= 0 ? 'Misses the ball' : n > 0.93 ? 'Full ball' : `${n > 0.62 ? 'Three quarter' : n > 0.37 ? 'Half' : n > 0.12 ? 'Quarter' : 'Thinnest'} ball, ${c > 0 ? 'left' : 'right'} side`;
+    }
     $('aimText').textContent = t;
   }
 
@@ -145,7 +158,7 @@
     for (let i = 0; i <= 7; i++) { const y = i * 40 * k; s += `<path d="M${i % 2 ? 30 : 22} ${y}H40" stroke="#fff" stroke-width="${i % 2 ? 2 : 3}" opacity=".85"/>`; }
     { // flag: the stroke that would just reach the hole if the green were flat
       const need = Math.min(330, TR.flatStrike(P.green.stimp, P.D) / PACE) * k;
-      s += `<path d="M14 ${need}H42" stroke="#fff" stroke-width="3"/><path d="M14 ${need}v-22l-15 6 15 6" fill="#c8202b" stroke="#fff" stroke-width="1.5"/>`;
+      if (!table.balls.length && !table.pins.length) s += `<path d="M14 ${need}H42" stroke="#fff" stroke-width="3"/><path d="M14 ${need}v-22l-15 6 15 6" fill="#c8202b" stroke="#fff" stroke-width="1.5"/>`;
       if (cur > 2) s += `<text x="4" y="${Math.min(cur, 330) * k + 24}" text-anchor="end" class="mt">${ftText(TR.flatRoll(P.green.stimp, cur * PACE))}</text>`;
     }
     if (lastPull) s += `<path d="M44 ${lastPull * k}l12 -6v12z" transform="translate(-14 0)" fill="#ffd23e"/>`;
@@ -185,17 +198,19 @@
   }
   function roll(dt) {
     acc += Math.min(dt, 0.05); const h = P.green.hole;
-    while (acc >= 1 / 240 && B.st !== 'stop' && B.st !== 'in') {
-      TR.step(B, P.green, 1 / 240); acc -= 1 / 240; SCENE.placeBall(B, 1 / 240);
+    while (acc >= 1 / 240 && !TR.settled(B, table, P.green)) {
+      TR.stepAll(B, table, P.green, 1 / 240); acc -= 1 / 240; SCENE.placeBall(B, 1 / 240);
       const dx = B.x - P.x, dz = B.z - P.z, along = dx * track.dirX + dz * track.dirZ, d = Math.hypot(B.x - h.x, B.z - h.z);
       if (d < track.min) { track.min = d; track.side = dx * track.dirZ - dz * track.dirX; } if (along > P.D - 0.03) track.through = 1;
       if (++trackN % 6 === 0 && B.st === 'roll') track.path.push([B.x, B.z]);
       if (B.st === 'cup' && B.y < -0.01 && !track.cup) { track.cup = 1; sCup(); }
       if (B.hit) { if (B.st === 'roll' || B.lip) sKnock(B.hit); B.hit = 0; track.path.push([B.x, B.z]); }
+      for (const o of table.balls) { if (o.hit) { sKnock(o.hit); o.hit = 0; } if (o.st === 'cup' && o.y < -0.01 && !o.heard) { o.heard = 1; sCup(); } }
+      if (table.click) { sBall(table.click); if (track.path.length) track.path.push([B.x, B.z]); table.click = 0; } if (table.clack) { sPins(table.clack); table.clack = 0; }
     }
-    if (trackN % 4 < 2) SCENE.traceR.set(track.path.slice(-690), 0.008, (i, n) => 0.12 + 0.5 * i / n);
+    SCENE.drawTable(dt); if (trackN % 4 < 2) SCENE.traceR.set(track.path.slice(-690), 0.008, (i, n) => 0.12 + 0.5 * i / n);
     track.through2 = (track.through2 || 0) + dt; SCENE.setPutter(TR.newBall(P.x, P.z), aim, -Math.min(0.25, track.through2 * 1.2) * Math.min(1, track.pull / 120), track.through2 < 0.5);
-    sign(); if (B.st === 'stop' || B.st === 'in') { endT += dt; if (endT > (B.st === 'in' ? 0.15 : 0.5)) finish(); }
+    sign(); if (TR.settled(B, table, P.green)) { endT += dt; if (endT > (B.st === 'in' ? 0.15 : 0.5)) finish(); }
   }
 
   /* ---------- after the putt ---------- */
@@ -216,7 +231,9 @@
     return o.length ? o.join(' ') : S.stroke === 'true' ? 'Good stroke, started on your line.' : '';
   }
   function finish() {
-    phase = 'done'; const h = P.green.hole, inHole = B.st === 'in', left = Math.hypot(B.x - h.x, B.z - h.z); let title = verdict(inHole, left), text = inHole ? '' : detail(left); const acts = [];
+    if (mode === 'bowl') { finishBowl(); return; }
+    phase = 'done'; const h = P.green.hole, shot = table.balls.length, inHole = shot ? TR.potted(B, table) : B.st === 'in', left = Math.hypot(B.x - h.x, B.z - h.z); let title = verdict(inHole, left), text = inHole || shot ? '' : detail(left); const acts = [];
+    if (shot) { const q = table.balls.find(o => o.want), d = Math.hypot(q.x - h.x, q.z - h.z), hit = Math.hypot(q.x - P.green.balls[0].x, q.z - P.green.balls[0].z) > 0.002; title = inHole ? 'Potted' : q.st === 'in' ? 'In-off' : B.st === 'in' ? 'Wrong ball' : hit ? 'Missed the pot' : 'Missed the red'; text = inHole ? '' : q.st === 'in' ? 'The red dropped, but your ball followed it in.' : B.st === 'in' ? 'Yours went in. It has to be the red.' : hit ? `The red finished ${ftText(d)} from the hole.` : ''; }
     if (inHole && navigator.vibrate) navigator.vibrate([12, 60, 20]);
     if (scored()) {
       if (set.n === 1) set.near[set.i] = inHole ? 0 : Math.round(left / FT * 10) / 10; // splits ties on the leaderboard
@@ -244,9 +261,10 @@
   }
   function buttons(el, acts) { for (const [t, f, main] of acts) { const b = document.createElement('button'); b.textContent = t; if (main) b.className = 'go'; b.onclick = f; el.append(b); } }
   function showLine() {
-    const b = best(); if (!b) return; SCENE.lastR.visible = false; const p = TR.run(P.green, P.x, P.z, b.ang, b.v0, { path: true }).path; SCENE.idealR.set(p.length > 690 ? p.filter((_, i) => i % 2 === 0) : p, 0.011, () => 0.95);
+    const b = best(); if (!b) return; SCENE.lastR.visible = false; const q = TR.run(P.green, P.x, P.z, b.ang, b.v0, { path: true }), p = q.path;
+    if (q.red) { table = TR.newTable(P.green); SCENE.setTable(table); B = TR.newBall(P.x, P.z); SCENE.placeBall(B, 0); SCENE.potR.set(q.red, 0.011, () => 0.95); SCENE.traceR.visible = false; } SCENE.idealR.set(p.length > 690 ? p.filter((_, i) => i % 2 === 0) : p, 0.011, () => 0.95);
     const h = P.green.hole, a = P.toHole; let far = P.D; for (const q of p) far = Math.max(far, Math.hypot(q[0] - P.x, q[1] - P.z));
-    orbit = { x: (P.x + h.x) / 2, z: (P.z + h.z) / 2, a: P.base === P.toHole ? a : P.base, d: 2.2 + far * 0.75, h: 1.6 + far * 0.55, up: -0.3 * far }; phase = 'line'; say('Yellow is a line that drops. White is yours.');
+    orbit = { x: (P.x + h.x) / 2, z: (P.z + h.z) / 2, a: P.base === P.toHole ? a : P.base, d: 2.2 + far * 0.75, h: 1.6 + far * 0.55, up: -0.3 * far }; phase = 'line'; say(q.red ? 'Yellow is your ball, red is where the red goes.' : 'Yellow is a line that drops. White is yours.');
   }
 
   /* ---------- modes ---------- */
@@ -268,6 +286,32 @@
   }
   function startTrick(i) { mode = 'trick'; tn = i; tries = 0; inRow = 0; closeSheet(); $('menu').hidden = true; $('hud').hidden = false; const p = TR.buildTrick(i); setPutt(p.green, p.x, p.z, p); moveSnap(); }
   function newPractice() { mode = 'prac'; closeSheet(); $('menu').hidden = true; $('hud').hidden = false; const p = TR.makePutt(Math.floor(Math.random() * 1e9), S.prac.ft, { stimp: S.prac.sp }); setPutt(p.green, p.x, p.z, { best: p.best }); moveSnap(); }
+
+  /* ---------- bowling ---------- */
+  const mark = (f, k) => { const r = f.rolls[k], p = f.rolls[k - 1]; return r == null ? '' : r === 10 && (k === 0 || p === 10 || k === 2) ? 'X' : k && p !== 10 && p + r === 10 && !(k === 2 && f.rolls[0] + p === 10) ? '/' : r || '-'; };
+  const frames = now => TR.bowlScore(set.rolls).map((f, i) => `<i class="fr ${i === now ? 'now' : ''} ${f.rolls.length ? 'done' : ''}"><u>${[0, 1, 2].map(k => mark(f, k)).join(' ').trim() || '&nbsp;'}</u>${f.total ?? ''}</i>`).join('');
+  function startBowl(fresh) {
+    mode = 'bowl'; closeSheet(); const old = !fresh && S.bowl; set = old ? { ...old, rolls: old.rolls.slice() } : { seed: Math.floor(Math.random() * 1e9), level: S.level, rolls: [], up: null };
+    set.lanes = TR.bowlLanes(set.seed); $('menu').hidden = true; $('hud').hidden = false; bowlBall(); moveSnap();
+  }
+  function bowlBall() { // up lists the pins still standing, or nothing for a full rack
+    set.f = TR.bowlScore(set.rolls).findIndex(f => !f.over); const l = set.lanes[set.f], g = l.green, pins = TR.rack(g).filter(p => !set.up || set.up.includes(p.n));
+    setPutt(g, g.tee.x, g.tee.z, { pins, name: l.name, tip: set.rolls.length ? '' : 'Two balls to knock down ten pins. Tap the green to feel the slope.' });
+  }
+  function finishBowl() {
+    phase = 'done'; const left = table.pins.filter(p => p.st === 'up').map(p => p.n), n = table.pins.length - left.length, full = table.pins.length === 10, f0 = set.f;
+    set.rolls.push(n); const sc = TR.bowlScore(set.rolls), f = sc[f0], end = sc[4].over, total = sc.reduce((a, x) => x.total ?? a, 0); set.up = f.over || !left.length ? null : left;
+    S.bowl = end ? null : { seed: set.seed, level: set.level, rolls: set.rolls, up: set.up }; save(); if (!left.length && navigator.vibrate) navigator.vibrate([12, 60, 20]);
+    const title = !left.length ? (full ? 'Strike!' : 'Spare!') : n ? `${n} down` : 'Missed the lot';
+    const text = end ? '' : f.over ? (left.length ? `${f.total != null ? `That makes ${total}. ` : ''}` : full ? 'Your next two balls count double.' : 'Your next ball counts double.') : left.length ? `${left.length} still standing.` : 'A full rack again, and a bonus ball.';
+    track.aimWas = aim; lastPath = track.path.slice(-690); $('tiles').innerHTML = frames(f0);
+    result(title, text, strokeNote(), [[end ? 'See your card' : f.over ? 'Next lane' : left.length ? 'Bowl again' : 'Bonus ball', () => { if (end) bowlCard(); else bowlBall(); }, 1]], !left.length);
+  }
+  function bowlCard() {
+    const sc = TR.bowlScore(set.rolls), total = sc[4].total, was = S.bowls[set.level], x = sc.map(f => f.rolls.map((_, k) => mark(f, k)).join('')).join(' '); if (was == null || total > was) S.bowls[set.level] = total; save();
+    sheet(`<h2>Bowling, ${LEVELS[set.level].name}</h2><div class="big"><div><b>${total}</b>out of 150</div><div><b>${S.bowls[set.level]}</b>your best</div></div><div class="tiles in">${frames(-1)}</div><p>${was == null ? 'First one on the board.' : total > was ? `A new best. It was ${was}.` : total >= 100 ? 'Serious bowling.' : 'Just off centre is the way to a strike.'}</p><div class="acts"></div>`,
+      [['Share my score', e => send(`True Roll bowling, ${LEVELS[set.level].name}: ${total}\n${x}`, e.target), 1], ['Bowl again', () => startBowl(true)], ['Menu', home]]);
+  }
 
   function card() {
     const tot = set.scores.reduce((a, b) => a + b, 0), avg = set.list.reduce((a, s) => a + TR.tourAverage(s.feet), 0), sg = avg - tot, daily = mode === 'daily';
@@ -347,7 +391,7 @@
   function closeSheet() { $('sheet').hidden = true; }
 
   function home() {
-    closeSheet(); mode = 'menu'; phase = 'menu'; $('hud').hidden = true; $('menu').hidden = false; const p = TR.makePutt(4242, 22); P = null; SCENE.load(p.green); P = { green: p.green, x: p.x, z: p.z, D: 6, base: 0 };
+    closeSheet(); mode = 'menu'; phase = 'menu'; $('hud').hidden = true; $('menu').hidden = false; const p = TR.makePutt(4242, 22); P = null; table = TR.newTable({}); SCENE.setTable(table); SCENE.load(p.green); P = { green: p.green, x: p.x, z: p.z, D: 6, base: 0 };
     B = TR.newBall(p.x, p.z); SCENE.placeBall(B, 0); SCENE.pin(true, true); SCENE.setPutter(B, 0, 0, false); menu();
   }
   function menu() {
@@ -356,11 +400,12 @@
     for (const b of $('levels').children) b.setAttribute('aria-checked', b.dataset.l === levelKey()); $('lvNote').textContent = level().note;
     $('dailySub').textContent = d ? (d.done >= 5 ? `Done in ${tot}, ${dl}. Back tomorrow` : `Carry on, hole ${Math.min(5, (d.done > d.i ? d.done : d.i) + 1)}, ${dl}`) : 'Same for everyone, on Normal';
     $('nineSub').textContent = S.nine && S.nine.done < 9 ? `Carry on, hole ${Math.min(9, (S.nine.done > S.nine.i ? S.nine.done : S.nine.i) + 1)}, ${(LEVELS[S.nine.level] || LEVELS.normal).name}` : S.bests[S.level] != null ? `Your ${level().name} best: ${S.bests[S.level]} putts` : 'Can you beat a tour pro?';
+    $('bowlSub').textContent = S.bowl ? `Carry on, frame ${TR.bowlScore(S.bowl.rolls).findIndex(f => !f.over) + 1}, ${LEVELS[S.bowl.level].name}` : S.bowls[S.level] != null ? `Your ${level().name} best: ${S.bowls[S.level]}` : 'Five frames, ten pins';
     $('trickSub').textContent = `${stars} of ${TR.TRICKS.length * 3} stars`; $('strokeOpt').textContent = S.stroke === 'true' ? 'Stroke: back and through' : 'Stroke: pull and release'; $('soundOpt').textContent = S.sound ? 'Sound on' : 'Sound off';
     $('stats').textContent = S.st.holes ? `${S.st.holes} green${S.st.holes === 1 ? '' : 's'} played, ${Math.round(S.st.one / S.st.holes * 100)}% one putts${S.streak ? `, ${S.streak} day streak` : ''}` : '';
   }
   const first = f => () => { wake(); if (!S.seen) { S.seen = 1; save(); help(f); } else f(); };
-  $('dailyBtn').onclick = first(startDaily); $('nineBtn').onclick = first(() => startNine(false)); $('trickBtn').onclick = first(trickSheet); $('pracBtn').onclick = first(pracSheet);
+  $('dailyBtn').onclick = first(startDaily); $('nineBtn').onclick = first(() => startNine(false)); $('trickBtn').onclick = first(trickSheet); $('pracBtn').onclick = first(pracSheet); $('bowlBtn').onclick = first(() => startBowl(false));
   $('levels').onclick = e => { const l = e.target.dataset.l; if (l) { S.level = l; save(); menu(); } };
   $('strokeOpt').onclick = () => { S.stroke = S.stroke === 'true' ? 'simple' : 'true'; save(); menu(); }; $('soundOpt').onclick = () => { S.sound = S.sound ? 0 : 1; save(); wake(); menu(); };
   $('howOpt').onclick = $('helpBtn').onclick = () => help(); $('homeBtn').onclick = home; $('toPutt').onclick = $('toAim').onclick = () => enterPutt(); $('toStroke').onclick = () => enterPutt('stroke'); $('toRead').onclick = () => enterRead('ball');
@@ -378,7 +423,7 @@
     if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
     if (stroke) { const l = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const c of l.length ? l : [e]) if (stroke) moveStroke(c.clientX, c.clientY, c.timeStamp); return; }
     if (!g0) return;
-    if (g0.t === 'aim') { aimAt(aim - (e.clientX - g0.x) * AIM); g0.x = e.clientX; }
+    if (g0.t === 'aim') { aimAt(aim - (e.clientX - g0.x) * AIM * (table.balls.length ? 0.6 : 1)); g0.x = e.clientX; }
     else if (pts.size > 1) { const k = gap(); if (g0.pin) orbit.d = clamp(orbit.d * g0.pin / k, 1.4, 24); g0.pin = k; g0.moved = 99; }
     else { const dx = e.clientX - g0.x, dy = e.clientY - g0.y; g0.moved += Math.abs(dx) + Math.abs(dy); if (g0.moved > 7) { orbit.a -= dx * 0.006; orbit.h = clamp(orbit.h + dy * 0.012 * (1 + orbit.h * 0.4), 0.3, 11); for (const b of $('views').children) if (b.dataset.v !== 'grid') b.setAttribute('aria-pressed', false); } g0.x = e.clientX; g0.y = e.clientY; }
   });

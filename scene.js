@@ -141,7 +141,7 @@ const SCENE = (() => {
     };
     return m;
   }
-  const aimR = ribbon(0xffffff, 0.95), traceR = ribbon(0xffffff, 0.8), idealR = ribbon(0xffd23e, 0.95), lastR = ribbon(0xcfe9ff, 0.5), slopeR = ribbon(0xffd23e, 1);
+  const aimR = ribbon(0xffffff, 0.95), traceR = ribbon(0xffffff, 0.8), idealR = ribbon(0xffd23e, 0.95), lastR = ribbon(0xcfe9ff, 0.5), potR = ribbon(0xff5a4a, 0.95), slopeR = ribbon(0xffd23e, 1);
 
   /* ---------- beads that run downhill along the grid ---------- */
   const NB = 1500, bg = new T.BufferGeometry(), bpA = new Float32Array(NB * 3); bg.setAttribute('position', new T.BufferAttribute(bpA, 3));
@@ -178,6 +178,39 @@ const SCENE = (() => {
     }
   }
 
+  /* ---------- other balls, and bowling pins ---------- */
+  const table = new T.Group(); scene.add(table); let kit = [];
+  const sc = document.createElement('canvas'); sc.width = 128; sc.height = 32; // a soft shadow that starts at the foot and fades along the ground
+  { const x = sc.getContext('2d'), g = x.createLinearGradient(0, 0, 128, 0); g.addColorStop(0, 'rgba(8,24,10,.62)'); g.addColorStop(0.35, 'rgba(8,24,10,.5)'); g.addColorStop(1, 'rgba(8,24,10,0)'); x.filter = 'blur(2px)'; x.fillStyle = g; x.beginPath(); x.arc(16, 16, 11, 1.571, 4.713); x.lineTo(126, 8); x.lineTo(126, 24); x.fill(); }
+  const shadeM = new T.MeshBasicMaterial({ map: new T.CanvasTexture(sc), transparent: true, depthWrite: false }), shadeG = new T.PlaneGeometry(1, 1); shadeG.rotateX(-Math.PI / 2); shadeG.translate(0.375, 0, 0);
+  const pc = document.createElement('canvas'); pc.width = 8; pc.height = 256; // white with two red bands at the neck
+  { const x = pc.getContext('2d'); x.fillStyle = '#fbfaf4'; x.fillRect(0, 0, 8, 256); x.fillStyle = '#c8202b'; x.fillRect(0, 74, 8, 11); x.fillRect(0, 93, 8, 11); }
+  const pinG = new T.LatheGeometry([[0, 0], [0.45, 0], [0.62, 0.06], [0.88, 0.2], [1, 0.32], [0.9, 0.45], [0.62, 0.58], [0.42, 0.68], [0.39, 0.74], [0.48, 0.83], [0.53, 0.9], [0.44, 0.96], [0.24, 0.99], [0, 1]].map(q => new T.Vector2(q[0] * TR.PIN.r, q[1] * TR.PIN.h)), 20);
+  { const u = pinG.attributes.uv, q = pinG.attributes.position; for (let i = 0; i < u.count; i++) u.setY(i, q.getY(i) / TR.PIN.h); }
+  const pinM = new T.MeshLambertMaterial({ map: new T.CanvasTexture(pc), emissive: 0x55574f }), ballG = new T.SphereGeometry(TR.BALL_R, 28, 20);
+  function setTable(k) {
+    while (table.children.length) table.remove(table.children[0]); kit = []; potR.visible = false;
+    for (const o of k.balls) kit.push({ o, m: new T.Mesh(ballG, new T.MeshLambertMaterial({ color: o.c, emissive: new T.Color(o.c).multiplyScalar(0.3) })), len: TR.BALL_R * 2 });
+    for (const o of k.pins) kit.push({ o, pin: 1, m: new T.Mesh(pinG, pinM), len: TR.PIN.h });
+    for (const e of kit) { e.s = new T.Mesh(shadeG, shadeM); table.add(e.m, e.s); } drawTable(0);
+  }
+  const lean = new T.Vector3();
+  function drawTable(dt) {
+    const sx = -U.sun.value.x, sz = -U.sun.value.z, l = Math.hypot(sx, sz), ta = Math.min(2.2, l / U.sun.value.y);
+    for (const { o, m, s, pin, len } of kit) {
+      const y = gh(o.x, o.z), sunk = !pin && (o.st === 'cup' || o.st === 'in'); let sl = len * ta;
+      if (pin) {
+        const th = o.th + (o.st === 'up' && o.wob > 0.02 ? Math.sin(t * 26 + o.n) * 0.07 * o.wob : 0), si = Math.sin(th), up = Math.cos(th);
+        lean.set(o.dz, 0, -o.dx); m.quaternion.setFromAxisAngle(lean, th); m.position.set(o.x, y + TR.PIN.r * 0.95 * si, o.z);
+        const ax = o.dx * si * len + sx / l * sl * up, az = o.dz * si * len + sz / l * sl * up; sl = Math.max(0.05, Math.hypot(ax, az)); s.rotation.y = -Math.atan2(az, ax);
+      } else {
+        m.position.set(o.x, sunk ? cup.position.y + o.y : y + TR.BALL_R, o.z); s.rotation.y = -Math.atan2(sz, sx);
+        const w = Math.hypot(o.wx, o.wz); if (w > 1e-4 && dt) { ax.set(o.wz / w, 0, -o.wx / w); qd.setFromAxisAngle(ax, w * dt / TR.BALL_R); m.quaternion.premultiply(qd); }
+      }
+      s.visible = !sunk; s.position.set(o.x, y + 0.004, o.z); s.scale.set(sl + 0.05, 1, pin ? 0.07 : 0.055);
+    }
+  }
+
   /* ---------- load a green ---------- */
   function load(g) {
     green = g; const L = LOOKS[g.look % 3], s = new T.Vector3(...L.sun).normalize();
@@ -185,7 +218,7 @@ const SCENE = (() => {
     sunL.position.copy(s).multiplyScalar(50); sunL.color.set(L.lit);
     U.base.value = g.base; for (let i = 0; i < 3; i++) { const c = g.shape[i] || [0, 0, 0]; U.sh.value[i].set(c[0], c[1], c[2]); }
     for (let i = 0; i < 2; i++) { const b = g.bunkers[i]; U.sand.value[i].set(b ? b.x : 0, b ? b.z : 0, b ? b.r : 0); }
-    U.hole.value.set(g.hole.x, g.hole.z); U.mow.value.set(Math.cos(g.mow), Math.sin(g.mow));
+    U.hole.value.set(g.noHole ? 900 : g.hole.x, g.hole.z); cup.visible = !g.noHole; bare = !!g.noHole; U.mow.value.set(Math.cos(g.mow), Math.sin(g.mow));
     const o = [0, 0]; let k = 0, m = 0;
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
       const x = spread(i / N * 2 - 1), z = spread(j / N * 2 - 1); TR.grad(g, x, z, o); let y = gh(x, z); for (const b of g.bunkers) { const d = 1 - Math.hypot(x - b.x, z - b.z) / b.r; if (d > 0) y -= 0.5 * Math.min(1, d * 1.8); }
@@ -204,7 +237,7 @@ const SCENE = (() => {
     U.ball.value.set(b.x, b.z, b.y < TR.BALL_R * 0.5 ? 0 : 1);
   }
   function lineBall(a) { ballM.quaternion.setFromEuler(new T.Euler(-0.5, a, 0, 'YXZ')).multiply(new T.Quaternion().setFromEuler(new T.Euler(0, 0, Math.PI / 2))); }
-  let lift = 0, liftTo = 0;
+  let lift = 0, liftTo = 0, bare = false; // bare: a bowling lane, with no hole or flag
   function pin(inHole, now) { liftTo = inHole ? 0 : 1; if (now) lift = liftTo; }
   function setPutter(b, a, back, show) { // back: metres behind the ball
     putter.visible = show; if (!show) return; const d = back + TR.BALL_R + 0.008, x = b.x - Math.sin(a) * d, z = b.z - Math.cos(a) * d;
@@ -226,7 +259,7 @@ const SCENE = (() => {
   }
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   function render(dt) {
-    t += dt; lift += (liftTo - lift) * Math.min(1, dt * 5); flag.position.y = cup.position.y + lift * 1.6; pole.material.opacity = cloth.material.opacity = 1 - lift; flag.visible = lift < 0.97; U.pole.value = 1 - lift;
+    t += dt; lift += (liftTo - lift) * Math.min(1, dt * 5); flag.position.y = cup.position.y + lift * 1.6; pole.material.opacity = cloth.material.opacity = 1 - lift; flag.visible = lift < 0.97 && !bare; U.pole.value = bare ? 0 : 1 - lift;
     if (flag.visible) {
       flag.rotation.y = 0.6 + (still ? 0 : Math.sin(t * 0.5) * 0.15);
       for (let i = 0; i < cp.count; i++) { const x = cp0[i * 3] + 0.25, k = still ? 0 : t * 5; cp.setXYZ(i, x + 0.01, cp0[i * 3 + 1] - x * x * 0.25, Math.sin(x * 11 - k) * 0.09 * x * 2); } cp.needsUpdate = true;
@@ -236,5 +269,5 @@ const SCENE = (() => {
     }
     R.render(scene, cam);
   }
-  return { cam, load, render, placeBall, lineBall, pin, setPutter, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, size: () => [W, H] };
+  return { cam, load, render, placeBall, lineBall, pin, setPutter, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, potR, setTable, drawTable, size: () => [W, H] };
 })();
