@@ -3,7 +3,7 @@
   const $ = id => document.getElementById(id), { FT, clamp } = TR, view = $('view');
   const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const PACE = 0.024;       // ball speed in m/s for each pixel of backswing
-  const FEELS = 3;          // slope checks for each putt in a scored round
+  const FEELS = { daily: 5, nine: 3 }; // slope checks for each putt in a scored round
   const AIM = 0.0009;       // radians of aim for each pixel dragged
 
   /* ---------- saved on this device ---------- */
@@ -96,7 +96,7 @@
   function enterRead(v) {
     phase = 'read'; show(['readBar']); sign(); SCENE.aimR.visible = false; SCENE.setPutter(B, aim, 0, false); SCENE.pin(true); SCENE.feet(null); fx = null;
     $('gridBtn').hidden = scored(); setGrid(grid && !scored()); viewFrom(v);
-    say(mode === 'trick' ? P.tip : scored() ? `Tap the green to feel the slope: ${FEELS - feels} left` : 'Tap the green to feel the slope. Drag to walk round.');
+    say(mode === 'trick' ? P.tip : scored() ? `Tap the green to feel the slope: ${FEELS[mode] - feels} left` : 'Tap the green to feel the slope. Drag to walk round.');
   }
   function setGrid(on) { grid = on; const a = P.toHole; SCENE.setGrid(on, [Math.sin(a), Math.cos(a)]); $('gridBtn').setAttribute('aria-pressed', on); }
   function viewFrom(v) {
@@ -110,11 +110,11 @@
   }
   function feelAt(sx, sy) {
     const p = SCENE.pick(sx, sy); if (!p || TR.edge(P.green, p.x, p.z) > 0.8) return;
-    if (scored() && feels >= FEELS) { say('No checks left. Trust your eyes.'); return; }
+    if (scored() && feels >= FEELS[mode]) { say('No checks left. Trust your eyes.'); return; }
     feels++; const g = TR.grad(P.green, p.x, p.z, [0, 0]), m = Math.hypot(g[0], g[1]), pc = Math.round(m * 200) / 2;
     fx = { x: p.x, z: p.z, g, m, pc }; SCENE.feet(fx); $('feel').hidden = false;
     $('feel').textContent = pc < 0.5 ? 'Feels flat' : `About ${String(pc).replace('.5', '½').replace(/^0½/, '½')}% slope`;
-    if (scored()) say(`Tap the green to feel the slope: ${FEELS - feels} left`);
+    if (scored()) say(`Tap the green to feel the slope: ${FEELS[mode] - feels} left`);
   }
 
   // Aiming and stroking are separate steps, so each has the whole screen and one can never be taken for the other.
