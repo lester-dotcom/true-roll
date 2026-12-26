@@ -49,6 +49,7 @@ h1 span+span i{background-color:var(--red)}
 .views{display:flex;gap:6px}.views button{flex:1 1 auto;font-size:15px;padding:0 6px;min-height:46px}
 .views button[aria-pressed=true]{background:#ffd23e}
 .go,#hud .go,.card .go{background:var(--red);color:#fff;min-height:54px;font-size:20px}
+.two{display:flex;justify-content:center;gap:8px}#hud .ghost[aria-pressed=true]{background:#ffd23e;color:var(--ink)}
 .ghost{justify-self:center;background:#0e2a19cc;color:#fff;font-size:15px}
 #feel{position:absolute;left:0;top:0;will-change:transform;background:var(--deep);color:#fff;border-radius:6px;padding:5px 11px;font-weight:700;font-size:16px;white-space:nowrap}
 #aimText{position:absolute;left:50%;transform:translateX(-50%);color:#fff;font-weight:700;font-size:17px;text-shadow:0 1px 3px #000c;white-space:nowrap}

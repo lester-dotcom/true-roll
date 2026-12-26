@@ -108,7 +108,7 @@
     say(mode === 'trick' || P.tip ? P.tip : counted() ? `Tap the green to feel the slope: ${FEELS - feels} left` : 'Tap the green to feel the slope. Drag to walk round.');
   }
   // The grid stays as the player left it from putt to putt. It shows while reading and aiming, and goes away for the stroke.
-  function drawGrid(now) { const on = grid && now, a = P.toHole; SCENE.setGrid(on, [Math.sin(a), Math.cos(a)]); $('gridBtn').setAttribute('aria-pressed', on); }
+  function drawGrid(now) { const on = grid && now, a = P.toHole; SCENE.setGrid(on, [Math.sin(a), Math.cos(a)]); for (const b of ['gridBtn', 'gridBtn2']) $(b).setAttribute('aria-pressed', on); }
   function viewFrom(v) {
     const h = P.green.hole, a = P.toHole, m = k => [P.x + (h.x - P.x) * k, P.z + (h.z - P.z) * k], tall = portrait(), D = P.D; let c;
     if (v === 'side') { // stand on the low side, square to the line
@@ -130,7 +130,7 @@
   // Aiming and stroking are separate steps, so each has the whole screen and one can never be taken for the other.
   function enterPutt(to = 'aim') {
     phase = 'putt'; aiming = to === 'aim'; hold = 0; stroke = null; g0 = null; drawGrid(aiming); SCENE.feet(null); fx = null;
-    show(!aiming ? ['puttBar', 'gauge', 'aimText'] : ['puttBar', 'aimText']); $('toStroke').hidden = $('toRead').hidden = !aiming; $('toAim').hidden = aiming;
+    show(!aiming ? ['puttBar', 'gauge', 'aimText'] : ['puttBar', 'aimText']); $('toStroke').hidden = $('aimMore').hidden = !aiming; $('toAim').hidden = aiming;
     say(aiming ? 'Drag anywhere to aim, then set your line.' : S.stroke === 'true' ? 'Line set. Draw back anywhere, then stroke up through the ball.' : 'Line set. Pull back anywhere and let go.'); aimAt(aim); gauge();
   }
   function aimAt(a) {
@@ -419,7 +419,9 @@
   $('levels').onclick = e => { const l = e.target.dataset.l; if (l) { S.level = l; save(); menu(); } };
   $('strokeOpt').onclick = () => { S.stroke = S.stroke === 'true' ? 'simple' : 'true'; save(); menu(); }; $('soundOpt').onclick = () => { S.sound = S.sound ? 0 : 1; save(); wake(); menu(); };
   $('howOpt').onclick = $('helpBtn').onclick = () => help(); $('homeBtn').onclick = home; $('toPutt').onclick = $('toAim').onclick = () => enterPutt(); $('toStroke').onclick = () => enterPutt('stroke'); $('toRead').onclick = () => enterRead('ball');
-  $('views').onclick = e => { const v = e.target.dataset.v; if (v === 'grid') { grid = !grid; drawGrid(true); if (grid) say('Dots roll downhill. The faster they go, the steeper it is.'); } else if (v) viewFrom(v); };
+  const flipGrid = () => { grid = !grid; drawGrid(true); if (grid) say('Dots roll downhill. The faster they go, the steeper it is.'); };
+  $('gridBtn2').onclick = flipGrid;
+  $('views').onclick = e => { const v = e.target.dataset.v; if (v === 'grid') flipGrid(); else if (v) viewFrom(v); };
 
   /* ---------- fingers, mouse, keys ---------- */
   const pts = new Map();
