@@ -206,7 +206,7 @@ const SCENE = (() => {
     for (let i = -22; i <= 22; i++) for (let j = -22; j <= 22; j++) for (let k = 0; k < 2; k++) {
       const u = (i + (k ? 0 : 0.5)) * C, v = (j + (k ? 0.5 : 0)) * C, x = h.x + u * dir[0] - v * dir[1], z = h.z + u * dir[1] + v * dir[0];
       if (TR.edge(green, x, z) > -0.3) continue;
-      const dx = k ? -dir[1] : dir[0], dz = k ? dir[0] : dir[1]; TR.grad(green, x, z, g); n.push([x, z, dx, dz, -(g[0] * dx + g[1] * dz) * 9, Math.hypot(x - h.x, z - h.z)]);
+      const dx = k ? -dir[1] : dir[0], dz = k ? dir[0] : dir[1]; TR.grad(green, x, z, g); n.push([x, z, dx, dz, -(g[0] * dx + g[1] * dz) * 14, Math.hypot(x - h.x, z - h.z)]);
     }
     segs = n.sort((a, b) => a[5] - b[5]).slice(0, NB); bg.setDrawRange(0, segs.length);
   }

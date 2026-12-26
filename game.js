@@ -20,7 +20,7 @@
   const LEVELS = {
     easy: { name: 'Easy', meter: true, last: true, note: 'Power meter, and a shadow line of your last putt.' },
     normal: { name: 'Normal', meter: false, last: true, note: 'A shadow line of your last putt, and a mark for how far back you went.' },
-    pro: { name: 'Pro', meter: false, last: false, note: 'No meter, no shadow line. Just a mark for your last backswing.' }
+    pro: { name: 'Pro', meter: false, last: false, note: 'No meter, shadow line or grid. Just a mark for your last backswing.' }
   };
   const DAILY = 'normal'; // everyone plays Today's five on the same level
   // A scored round keeps the level it started on, so every score on a card was made with the same help.
@@ -104,10 +104,12 @@
 
   function enterRead(v) {
     phase = 'read'; show(['readBar']); sign(); SCENE.aimR.visible = false; SCENE.setPutter(B, aim, 0, false); SCENE.pin(true); SCENE.feet(null); fx = null;
-    $('gridBtn').hidden = counted(); setGrid(grid && !counted()); $('views').querySelector('[data-v=hole]').textContent = mode === 'bowl' ? 'Behind pins' : 'Behind hole'; viewFrom(v);
+    $('gridBtn').hidden = !canGrid(); drawGrid(true); $('views').querySelector('[data-v=hole]').textContent = mode === 'bowl' ? 'Behind pins' : 'Behind hole'; viewFrom(v);
     say(mode === 'trick' || P.tip ? P.tip : counted() ? `Tap the green to feel the slope: ${FEELS - feels} left` : 'Tap the green to feel the slope. Drag to walk round.');
   }
-  function setGrid(on) { grid = on; const a = P.toHole; SCENE.setGrid(on, [Math.sin(a), Math.cos(a)]); $('gridBtn').setAttribute('aria-pressed', on); }
+  // The grid stays as the player left it from putt to putt. It shows while reading and aiming, and goes away for the stroke. Pro rounds do without it.
+  const canGrid = () => !(counted() && levelKey() === 'pro');
+  function drawGrid(now) { const on = grid && now && canGrid(), a = P.toHole; SCENE.setGrid(on, [Math.sin(a), Math.cos(a)]); $('gridBtn').setAttribute('aria-pressed', on); }
   function viewFrom(v) {
     const h = P.green.hole, a = P.toHole, m = k => [P.x + (h.x - P.x) * k, P.z + (h.z - P.z) * k], tall = portrait(), D = P.D; let c;
     if (v === 'side') { // stand on the low side, square to the line
@@ -119,7 +121,7 @@
   }
   function feelAt(sx, sy) {
     const p = SCENE.pick(sx, sy); if (!p || TR.edge(P.green, p.x, p.z) > 0.8) return;
-    if (counted() && feels >= FEELS) { say('No checks left. Trust your eyes.'); return; }
+    if (counted() && feels >= FEELS) { say(canGrid() ? 'No checks left. The grid still shows the slopes.' : 'No checks left. Trust your eyes.'); return; }
     feels++; const g = TR.grad(P.green, p.x, p.z, [0, 0]), m = Math.hypot(g[0], g[1]), pc = Math.round(m * 200) / 2;
     fx = { x: p.x, z: p.z, g, m, pc }; SCENE.feet(fx); $('feel').hidden = false;
     $('feel').textContent = pc < 0.5 ? 'Feels flat' : `About ${String(pc).replace('.5', '½').replace(/^0½/, '½')}% slope`;
@@ -128,7 +130,7 @@
 
   // Aiming and stroking are separate steps, so each has the whole screen and one can never be taken for the other.
   function enterPutt(to = 'aim') {
-    phase = 'putt'; aiming = to === 'aim'; hold = 0; stroke = null; g0 = null; setGrid(false); SCENE.feet(null); fx = null;
+    phase = 'putt'; aiming = to === 'aim'; hold = 0; stroke = null; g0 = null; drawGrid(aiming); SCENE.feet(null); fx = null;
     show(!aiming ? ['puttBar', 'gauge', 'aimText'] : ['puttBar', 'aimText']); $('toStroke').hidden = $('toRead').hidden = !aiming; $('toAim').hidden = aiming;
     say(aiming ? 'Drag anywhere to aim, then set your line.' : S.stroke === 'true' ? 'Line set. Draw back anywhere, then stroke up through the ball.' : 'Line set. Pull back anywhere and let go.'); aimAt(aim); gauge();
   }
@@ -391,7 +393,7 @@
     for (const g of $('card').querySelectorAll('.chips')) for (const b of g.children) b.onclick = () => { S.prac[g.dataset.k] = +b.dataset.n; save(); for (const c of g.children) c.setAttribute('aria-checked', c === b); };
   }
   function help(after) {
-    sheet(`<h2>How to putt</h2><ol><li><b>Read it</b>Walk round with the view buttons or by dragging. Tap the grass to stand there and feel the slope. The arrow points downhill, and the ball will drift that way, most of all as it slows.</li>
+    sheet(`<h2>How to putt</h2><ol><li><b>Read it</b>Walk round with the view buttons or by dragging. Tap the grass to stand there and feel the slope. The arrow points downhill, and the ball will drift that way, most of all as it slows.${LEVELS[levelKey()] === LEVELS.pro ? '' : ' Tap Grid to see the whole green: dots roll downhill, faster where it is steeper, and the lines go from blue to yellow to red.'}</li>
       <li><b>Pick your line</b>Take your stance and drag anywhere to aim, then tap Set the line. You are choosing where the ball starts, not where it finishes.</li>
       <li><b>${S.stroke === 'true' ? 'Stroke it' : 'Pull and release'}</b>${S.stroke === 'true' ? 'Put a finger anywhere, draw back, then stroke up through it in one smooth move. A longer backswing means more pace. Slow down into the ball and it comes up short. Swing across it and you push or pull it.' : 'Pull back from anywhere and let go. A longer pull means more pace.'}</li></ol>
       <p><b>${level().name}</b> ${level().meter ? 'The meter shows how far your stroke would roll on the flat, and the flag marks a flat putt of this length. Add some for uphill, take some off for downhill. The yellow notch is your last backswing. ' : 'There is no power meter: pace is feel. '}${level().last ? 'The pale line is your last putt on this green.' : 'Nothing marks your last putt either.'}</p><div class="acts"></div>`, [['Got it', () => { closeSheet(); if (typeof after === 'function') after(); }, 1]]);
@@ -418,7 +420,7 @@
   $('levels').onclick = e => { const l = e.target.dataset.l; if (l) { S.level = l; save(); menu(); } };
   $('strokeOpt').onclick = () => { S.stroke = S.stroke === 'true' ? 'simple' : 'true'; save(); menu(); }; $('soundOpt').onclick = () => { S.sound = S.sound ? 0 : 1; save(); wake(); menu(); };
   $('howOpt').onclick = $('helpBtn').onclick = () => help(); $('homeBtn').onclick = home; $('toPutt').onclick = $('toAim').onclick = () => enterPutt(); $('toStroke').onclick = () => enterPutt('stroke'); $('toRead').onclick = () => enterRead('ball');
-  $('views').onclick = e => { const v = e.target.dataset.v; if (v === 'grid') setGrid(!grid); else if (v) viewFrom(v); };
+  $('views').onclick = e => { const v = e.target.dataset.v; if (v === 'grid') { grid = !grid; drawGrid(true); if (grid) say('Dots roll downhill. The faster they go, the steeper it is.'); } else if (v) viewFrom(v); };
 
   /* ---------- fingers, mouse, keys ---------- */
   const pts = new Map();
