@@ -3,6 +3,8 @@
   const $ = id => document.getElementById(id), { FT, clamp } = TR, view = $('view');
   const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const PACE = 0.024;       // ball speed in m/s for each pixel of backswing
+  const FULL = 300;         // pixels of backswing marked as 100%: about 100 ft on a standard green, and it always fits on the screen
+  const STANDARD = 10;      // the green speed that the marks are quoted for
   const FEELS = 5;          // slope checks for each putt in a scored round
   const AIM = 0.0009;       // radians of aim for each pixel dragged
 
@@ -16,11 +18,11 @@
   const today = () => dayKey(new Date()), yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dayKey(d); };
 
   /* ---------- levels ---------- */
-  // Each level lists the help it gives. meter: the backswing gauge, how far it rolls on the flat, and a notch at your last stroke (without it, only a mark for your last stroke). last: the line of your last putt on this green.
+  // Each level lists the help it gives. meter: live distance and marks for the green you are on, and a flag for a flat putt of this length. Without it the marks are for a standard green. last: the line of your last putt on this green.
   const LEVELS = {
-    easy: { name: 'Easy', meter: true, last: true, note: 'Power meter, and a shadow line of your last putt.' },
-    normal: { name: 'Normal', meter: false, last: true, note: 'A shadow line of your last putt, and a mark for how far back you went.' },
-    pro: { name: 'Pro', meter: false, last: false, note: 'No meter, no shadow line. Just a mark for your last backswing.' }
+    easy: { name: 'Easy', meter: true, last: true, note: 'A live distance meter, and a shadow line of your last putt.' },
+    normal: { name: 'Normal', meter: false, last: true, note: 'A shadow line of your last putt. The backswing scale is set for a standard green.' },
+    pro: { name: 'Pro', meter: false, last: false, note: 'No meter, no shadow line. Just the backswing scale for a standard green.' }
   };
   const DAILY = 'normal'; // everyone plays Today's five on the same level
   // A scored round keeps the level it started on, so every score on a card was made with the same help.
@@ -151,20 +153,18 @@
   /* ---------- the stroke ---------- */
   const ballY = () => SCENE.project(P.x, P.z).y;
   const scale = () => Math.max(1, 300 / Math.max(120, SCENE.size()[1] - ballY() - 12));
+  const pct = pull => Math.round(pull / FULL * 100), rolls = (pull, stimp) => TR.flatRoll(stimp, pull * PACE) / FT;
+  // The backswing scale. Every level has the marks and the live percentage. The meter level also works out this green for you: its marks, a live distance and a flag for a flat putt of this length.
   function gauge() {
-    const k = 1 / scale(), cur = stroke ? stroke.pull : 0; let s = '';
-    if (!level().meter) { // no scale, no distances: just how far back the last stroke went, and where the putter is now
-      if (lastPull) { const y = Math.min(lastPull, 330) * k; s = `<path d="M40 0V${y}" stroke="#fff" stroke-width="2" opacity=".45"/><path d="M32 0H42" stroke="#fff" stroke-width="3" opacity=".85"/><path d="M26 ${y}H42" stroke="#ffd23e" stroke-width="5"/><text x="20" y="${y + 6}" text-anchor="end" class="mt lm">Last</text>`; if (cur > 2) s += `<circle cx="40" cy="${Math.min(cur, 330) * k}" r="7" fill="#fff" stroke="#0009" stroke-width="1.5"/>`; }
-      $('gauge').innerHTML = s; return;
-    }
-    for (let i = 0; i <= 7; i++) { const y = i * 40 * k; s += `<path d="M${i % 2 ? 30 : 22} ${y}H40" stroke="#fff" stroke-width="${i % 2 ? 2 : 3}" opacity=".85"/>`; }
-    { // flag: the stroke that would just reach the hole if the green were flat
-      const need = Math.min(330, TR.flatStrike(P.green.stimp, P.D) / PACE) * k;
-      if (!table.balls.length && !table.pins.length) s += `<path d="M14 ${need}H42" stroke="#fff" stroke-width="3"/><path d="M14 ${need}v-22l-15 6 15 6" fill="#c8202b" stroke="#fff" stroke-width="1.5"/>`;
-      if (cur > 2) s += `<text x="4" y="${Math.min(cur, 330) * k + 24}" text-anchor="end" class="mt">${ftText(TR.flatRoll(P.green.stimp, cur * PACE))}</text>`;
-    }
-    if (lastPull) s += `<path d="M44 ${lastPull * k}l12 -6v12z" transform="translate(-14 0)" fill="#ffd23e"/>`;
-    if (cur > 2) s += `<rect x="37" y="0" width="5" height="${Math.min(cur, 330) * k}" fill="#c8202b"/><path d="M10 ${Math.min(cur, 330) * k}H42" stroke="#c8202b" stroke-width="5"/>`;
+    const k = 1 / scale(), cur = stroke ? Math.min(stroke.pull, 341) : 0, meter = level().meter, sp = meter ? P.green.stimp : STANDARD, y1 = FULL * k; let s = '';
+    const text = (x, y, t, size, fill = '#fff') => `<text x="${x}" y="${y}" text-anchor="end" class="mt" style="font-size:${size}px;fill:${fill}">${t}</text>`;
+    s += `<path d="M40 0V${y1}" stroke="#000" stroke-width="9" opacity=".35" stroke-linecap="round"/><path d="M40 0V${y1}" stroke="#fff" stroke-width="3" opacity=".8"/>`;
+    for (let i = 0; i <= 20; i++) { const y = y1 * i / 20, big = i % 5 === 0, hit = cur > 2 && cur >= FULL * i / 20; s += `<path d="M${big ? 26 : 34} ${y}H42" stroke="${hit ? '#ffd23e' : '#fff'}" stroke-width="${big ? 4 : 2}" opacity="${big ? 1 : 0.7}"/>`;
+      const lift = i === 20 ? 14 : 0; if (big && i) s += text(22, y + 3 - lift, `${i * 5}%`, 20, hit ? '#ffd23e' : '#fff') + text(22, y + 18 - lift, `${Math.round(rolls(FULL * i / 20, sp))} ft`, 15); }
+    s += text(44, -10, meter ? 'This green' : `Speed ${STANDARD} green`, 14);
+    if (meter && !table.balls.length && !table.pins.length) { const y = Math.min(330, TR.flatStrike(P.green.stimp, P.D) / PACE) * k; s += `<path d="M28 ${y}H46" stroke="#c8202b" stroke-width="4"/><path d="M-22 ${y + 9}v-19l-15 5.5 15 5.5" fill="#c8202b" stroke="#fff" stroke-width="1.5"/>`; }
+    if (lastPull) { const y = Math.min(lastPull, 341) * k; s += `<path d="M32 ${y}l12 -7v14z" fill="#ffd23e" stroke="#0009"/>`; if (!(cur > 2 && Math.abs(cur - lastPull) * k < 34)) s += text(meter ? -42 : -24, y + 6, `Last ${pct(lastPull)}%`, 17, '#ffd23e'); }
+    if (cur > 2) { const y = cur * k; s += `<path d="M40 0V${y}" stroke="#c8202b" stroke-width="6"/><circle cx="40" cy="${y}" r="8" fill="#fff" stroke="#c8202b" stroke-width="4"/>` + text(meter ? -42 : -24, y + 11, `${pct(cur)}%`, 38) + (meter ? text(-42, y + 30, ftText(TR.flatRoll(P.green.stimp, cur * PACE)), 20) : ''); }
     $('gauge').innerHTML = s;
   }
   function beginStroke(x, y, t) { stroke = { x0: x, y0: y, pull: 0, top: 0, topX: x, fwd: false, y, half: 0, prev: [0, t], k: scale() }; wake(); $('aimText').hidden = true; }
@@ -230,7 +230,7 @@
   function strokeNote() {
     const o = []; if (track.tempo < 0.97) o.push(`You slowed into the ball and lost ${Math.round((1 - track.tempo) * 100)}% of the pace.`); if (track.tempo > 1.03) o.push(`A bit jabby: ${Math.round((track.tempo - 1) * 100)}% extra pace.`);
     if (Math.abs(track.face) > 0.004) o.push(`${track.face > 0 ? 'Pulled' : 'Pushed'} it ${(Math.abs(track.face) * 57.3).toFixed(1)}° ${track.face > 0 ? 'left' : 'right'}.`);
-    return o.length ? o.join(' ') : S.stroke === 'true' ? 'Good stroke, started on your line.' : '';
+    return `${pct(track.pull)}% backswing. ${o.length ? o.join(' ') : S.stroke === 'true' ? 'Good stroke, started on your line.' : ''}`.trim();
   }
   function finish() {
     if (mode === 'bowl') { finishBowl(); return; }
@@ -351,7 +351,7 @@
   async function lbDraw(el, k, msg = '') {
     if (!el) return; if (!LB) { el.hidden = true; return; } const g = S.grp && !lbAll ? S.grp : '';
     const field = (id, label, val, max, btn) => `<label for="${id}">${label}</label><div class="ask"><input id="${id}" maxlength="${max}" value="${esc(val)}" autocomplete="off" autocapitalize="${id === 'lbGrp' ? 'characters' : 'words'}"><button id="${id}Ok">${btn}</button></div>`;
-    el.innerHTML = `<div class="lbh"><b>Leaderboard</b><div class="chips"><button id="lbE" aria-checked="${!g}" role="radio">Everyone</button><button id="lbG" aria-checked="${!!g}" role="radio">${S.grp ? esc(S.grp) : 'My group'}</button></div></div>${msg ? `<p class="bad">${esc(msg)}</p>` : ''}<div id="lbRows"><p>Loading</p></div><div id="lbAsk">${S.name ? '' : field('lbName', 'Add a nickname to join the board. Everyone can see it.', '', 16, 'Join')}</div>`;
+    el.innerHTML = `<div class="lbh"><b>Leaderboard</b><div class="chips"><button id="lbE" aria-checked="${!g}" role="radio">Everyone</button><button id="lbG" aria-checked="${!!g}" role="radio">${S.grp ? esc(S.grp) : 'My group'}</button></div></div>${msg ? `<p class="bad">${esc(msg)}</p>` : ''}<div id="lbRows"><p>Loading</p></div><div id="lbAsk">${S.name ? '' : field('lbName', 'Add a nickname to join the board. Everyone can see it.', 16, 'Join')}</div>`;
     const ask = $('lbAsk'), rows = $('lbRows');
     const wire = () => {
       if ($('lbNameOk')) $('lbNameOk').onclick = async () => { const v = $('lbName').value.trim(), old = S.name; if (!v) return; S.name = v; resend(); const bad = await flush(); if (bad) { S.name = bad === 'name' ? old : S.name; if (bad === 'group') S.grp = ''; save(); } lbDraw(el, k, bad ? `Please pick another ${bad}.` : ''); };
@@ -372,7 +372,7 @@
     $('lbT').onclick = () => boardSheet(); $('lbY').onclick = () => boardSheet(yesterday()); lbDraw($('lb'), k);
   }
   $('boardBtn').hidden = !LB; $('boardBtn').onclick = () => boardSheet();
-  { const m = /^#g=([A-Za-z0-9]{1,12})$/.exec(location.hash); if (LB && m) { S.grp = m[1].toUpperCase(); resend(); history.replaceState(null, '', location.pathname); } }
+  { const m = /^#g=([A-Za-z0-9]{1,12})$/.exec(location.hash); if (LB && m) { S.grp = m[1].toUpperCase(); resend(); history.replaceState(null, location.pathname); } }
   addEventListener('online', flush); flush();
 
   // The installed app has a link to send and can open the phone's share menu. Anywhere else the text is copied.
@@ -392,10 +392,11 @@
     for (const g of $('card').querySelectorAll('.chips')) for (const b of g.children) b.onclick = () => { S.prac[g.dataset.k] = +b.dataset.n; save(); for (const c of g.children) c.setAttribute('aria-checked', c === b); };
   }
   function help(after) {
+    const back = ft => Math.round(TR.flatStrike(STANDARD, ft * FT) / PACE / FULL * 100), far = [5, 10, 20, 30, 40, 60];
     sheet(`<h2>How to putt</h2><ol><li><b>Read it</b>Walk round with the view buttons or by dragging. Tap the grass to stand there and feel the slope. The arrow points downhill, and the ball will drift that way, most of all as it slows. Tap Grid to see the whole green: dots roll downhill, faster where it is steeper, and the lines go from blue to yellow to red.</li>
       <li><b>Pick your line</b>Take your stance and drag anywhere to aim, then tap Set the line. You are choosing where the ball starts, not where it finishes.</li>
       <li><b>${S.stroke === 'true' ? 'Stroke it' : 'Pull and release'}</b>${S.stroke === 'true' ? 'Put a finger anywhere, draw back, then stroke up through it in one smooth move. A longer backswing means more pace. Slow down into the ball and it comes up short. Swing across it and you push or pull it.' : 'Pull back from anywhere and let go. A longer pull means more pace.'}</li></ol>
-      <p><b>${level().name}</b> ${level().meter ? 'The meter shows how far your stroke would roll on the flat, and the flag marks a flat putt of this length. Add some for uphill, take some off for downhill. The yellow notch is your last backswing. ' : 'There is no power meter: pace is feel. '}${level().last ? 'The pale line is your last putt on this green.' : 'Nothing marks your last putt either.'}</p><div class="acts"></div>`, [['Got it', () => { closeSheet(); if (typeof after === 'function') after(); }, 1]]);
+      <p><b>${level().name}</b> ${level().meter ? 'The scale shows how far each backswing rolls on this green if it were flat, and the flag marks a flat putt of this length. ' : `The scale shows how far each backswing rolls on a flat, speed ${STANDARD} green. Take some off for a faster green, add some for a slower one. `}The yellow arrow is your last backswing. ${level().last ? 'The pale line is your last putt on this green.' : 'Nothing marks your last putt either.'}</p><h3>How far back?</h3><table class="sc"><tr>${far.map(f => `<th>${f} ft</th>`).join('')}</tr><tr>${far.map(f => `<td>${back(f)}%</td>`).join('')}</tr></table><p>On a flat, speed ${STANDARD} green. Twice as far back rolls about four times as far. Uphill needs more, downhill less.</p><div class="acts"></div>`, [['Got it', () => { closeSheet(); if (typeof after === 'function') after(); }, 1]]);
   }
   function sheet(html, acts) { $('card').innerHTML = html; buttons($('card').querySelector('.acts'), acts); $('sheet').hidden = false; $('sheet').scrollTop = 0; const f = $('card').querySelector('.acts button'); if (f) f.focus({ preventScroll: true }); }
   function closeSheet() { $('sheet').hidden = true; }
