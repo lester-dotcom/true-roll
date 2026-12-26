@@ -93,3 +93,4 @@ h1 span+span i{background-color:var(--red)}
 .try input{width:100%;height:32px;margin:0;accent-color:var(--red)}.try .chips{margin:6px 0 0}.try .chips button{background:var(--paper)}.try .chips button[aria-checked=true]{background:var(--deep)}
 .spd{display:grid;gap:8px;margin:8px 0 12px}.spd div{display:flex;align-items:center;gap:8px}.spd span{width:66px;font-size:15px;font-weight:600;flex:none}.spd i{height:22px;background:#43954a;border-radius:3px 11px 11px 3px}.spd b{font-size:20px;white-space:nowrap}
 @media (prefers-reduced-motion:reduce){.lane i{transition:none}}
+.cues button{box-shadow:inset 0 -7px var(--c)}.lane i{box-shadow:0 0 0 1px #0004}

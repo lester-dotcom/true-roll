@@ -170,12 +170,15 @@ const SCENE = (() => {
   pole.position.y = 1.0; const cloth = new T.Mesh(new T.PlaneGeometry(0.5, 0.34, 10, 4), new T.MeshLambertMaterial({ color: 0xd4212c, emissive: 0x5a0a10, side: T.DoubleSide, transparent: true }));
   cloth.position.y = 1.9; flag.add(pole, cloth); scene.add(flag);
   const cp = cloth.geometry.attributes.position, cp0 = Array.from(cp.array);
-  const putter = new T.Group(), steel = new T.MeshPhongMaterial({ color: 0x9aa4aa, shininess: 80, specular: 0xffffff });
+  const putter = new T.Group(), steel = new T.MeshPhongMaterial({ color: 0x9aa4aa, shininess: 80, specular: 0xffffff }), head = steel.clone();
   { const box = (w, h, d, m, x, y, z) => { const b = new T.Mesh(new T.BoxGeometry(w, h, d), m); b.position.set(x, y, z); putter.add(b); return b; };
-    box(0.118, 0.026, 0.012, steel, 0, 0.017, 0); box(0.118, 0.012, 0.03, steel, 0, 0.01, -0.02); box(0.004, 0.0126, 0.03, new T.MeshBasicMaterial({ color: 0xffffff }), 0, 0.0105, -0.02);
+    box(0.118, 0.026, 0.012, head, 0, 0.017, 0); box(0.118, 0.012, 0.03, head, 0, 0.01, -0.02); box(0.004, 0.0126, 0.03, new T.MeshBasicMaterial({ color: 0xffffff }), 0, 0.0105, -0.02);
     const sh = new T.Mesh(new T.CylinderGeometry(0.0055, 0.0045, 0.86, 8), steel); sh.position.set(0.19, 0.44, -0.012); sh.rotation.z = -0.35; putter.add(sh);
     const gp = new T.Mesh(new T.CylinderGeometry(0.014, 0.011, 0.26, 8), new T.MeshLambertMaterial({ color: 0x1c2024 })); gp.position.set(0.355, 0.9, -0.012); gp.rotation.z = -0.35; putter.add(gp); }
-  putter.visible = false; scene.add(putter);
+  const halo = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: { col: { value: new T.Color() }, a: { value: 0 } },
+    vertexShader: 'varying vec2 v; void main(){ v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: 'varying vec2 v; uniform vec3 col; uniform float a; void main(){ float d = 1. - length(v); if (d < 0.) discard; gl_FragColor = vec4(col, d * d * a); }' }));
+  halo.position.y = 0.01; halo.renderOrder = 5; putter.add(halo); putter.visible = false; scene.add(putter);
 
   /* ---------- lines on the grass ---------- */
   function ribbon(color, op) {
@@ -297,6 +300,11 @@ const SCENE = (() => {
     putter.visible = show; if (!show) return; const d = back + TR.BALL_R + 0.008, x = b.x - Math.sin(a) * d, z = b.z - Math.cos(a) * d;
     putter.position.set(x, gh(x, z) + 0.004 + back * back * 0.12, z); putter.rotation.set(0, a, 0);
   }
+  let cueCol = null, flash = 0; // flash: 1 as the colour changes, fading to 0
+  function cue(c = null) { // a colour for the putter head, or none for plain steel
+    if (c === cueCol) return; flash = c ? 1 : 0; cueCol = c;
+    head.color.set(c || 0x9aa4aa); head.emissive.set(c || 0); if (c) halo.material.uniforms.col.value.set(c);
+  }
   function feet(f) {
     U.feet.value.set(f ? f.x : 0, f ? f.z : 0, f ? 1 : 0); slopeR.visible = false; if (!f || f.pc < 0.25) return;
     const l = 0.55, p = [], dx = -f.g[0] / f.m, dz = -f.g[1] / f.m; for (let i = 0; i <= 12; i++) p.push([f.x + dx * l * i / 12, f.z + dz * l * i / 12]); slopeR.set(p, 0.03, i => i < 1 ? 0.2 : 1);
@@ -321,7 +329,8 @@ const SCENE = (() => {
     if (beads.visible) {
       const k = t; for (let i = 0; i < segs.length; i++) { const s = segs[i]; let f = (s[4] * k + i * 0.37) % 1; if (f < 0) f += 1; if (Math.abs(s[4]) < 0.03) f = 0.5; f = (f - 0.5) * 0.6; const x = s[0] + s[2] * f, z = s[1] + s[3] * f; bpA[i * 3] = x; bpA[i * 3 + 1] = gh(x, z) + 0.012; bpA[i * 3 + 2] = z; } bg.attributes.position.needsUpdate = true;
     }
+    flash = Math.max(0, flash - dt * 2.5); head.emissiveIntensity = 0.55 + flash; halo.visible = !!cueCol; halo.material.uniforms.a.value = 0.5 + flash; { const w = still ? 0 : flash * 0.45; halo.scale.set(0.34 + w, 1, 0.24 + w); }
     R.render(scene, cam);
   }
-  return { cam, load, render, placeBall, lineBall, pin, setPutter, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, potR, setTable, drawTable, size: () => [W, H] };
+  return { cam, load, render, placeBall, lineBall, pin, setPutter, cue, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, potR, setTable, drawTable, size: () => [W, H] };
 })();

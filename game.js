@@ -4,6 +4,7 @@
   const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
   const PACE = 0.024;       // ball speed in m/s for each pixel of backswing
   const FULL = 300;         // pixels of backswing marked as 100%: about 100 ft on a standard green, and it always fits on the screen
+  const CUES = ['#35b6ff', '#ffe23a', '#ff8a1f', '#ff2a2a']; // the putter's colour from 25, 50, 75 and 100% back
   const STANDARD = 10;      // the green speed that the marks are quoted for
   const FEELS = 5;          // slope checks for each putt in a scored round
   const AIM = 0.0009;       // radians of aim for each pixel dragged
@@ -18,11 +19,11 @@
   const today = () => dayKey(new Date()), yesterday = () => { const d = new Date(); d.setDate(d.getDate() - 1); return dayKey(d); };
 
   /* ---------- levels ---------- */
-  // Each level lists the help it gives. meter: a live distance as you draw back, and a flag for a putt of this length, both for a flat, standard green. last: the line of your last putt on this green.
+  // Each level lists the help it gives. meter: a backswing scale, a live distance as you draw back, and a flag for a putt of this length, both for a flat, standard green. last: the line of your last putt on this green.
   const LEVELS = {
-    easy: { name: 'Easy', meter: true, last: true, note: 'A live distance meter, and a shadow line of your last putt.' },
-    normal: { name: 'Normal', meter: false, last: true, note: 'A shadow line of your last putt. The backswing scale is set for a standard green.' },
-    pro: { name: 'Pro', meter: false, last: false, note: 'No meter, no shadow line. Just the backswing scale for a standard green.' }
+    easy: { name: 'Easy', meter: true, last: true, note: 'A backswing scale with a live distance, and a shadow line of your last putt.' },
+    normal: { name: 'Normal', meter: false, last: true, note: 'A shadow line of your last putt, but no backswing scale.' },
+    pro: { name: 'Pro', meter: false, last: false, note: 'No backswing scale and no shadow line.' }
   };
   const DAILY = 'normal'; // everyone plays Today's five on the same level
   // A scored round keeps the level it started on, so every score on a card was made with the same help.
@@ -136,7 +137,7 @@
     say(aiming ? 'Drag anywhere to aim, then set your line.' : S.stroke === 'true' ? 'Line set. Draw back anywhere, then stroke up through the ball.' : 'Line set. Pull back anywhere and let go.'); aimAt(aim); gauge();
   }
   function aimAt(a) {
-    aim = clamp(a, P.base - P.limit, P.base + P.limit); SCENE.lineBall(aim); SCENE.setPutter(B, aim, 0, !aiming);
+    aim = clamp(a, P.base - P.limit, P.base + P.limit); SCENE.lineBall(aim); SCENE.setPutter(B, aim, 0, !aiming); cue(0);
     const pts = []; for (let i = 0; i <= 24; i++) { const d = 0.05 + i * 0.055; pts.push([P.x + Math.sin(aim) * d, P.z + Math.cos(aim) * d]); }
     SCENE.aimR.set(pts, 0.006, (i, n) => 1 - i / n);
     const off = aim - P.toHole; let t = '';
@@ -154,18 +155,24 @@
   const ballY = () => SCENE.project(P.x, P.z).y;
   const scale = () => Math.max(1, 300 / Math.max(120, SCENE.size()[1] - ballY() - 12));
   const pct = pull => Math.round(pull / FULL * 100), rolls = pull => TR.flatRoll(STANDARD, pull * PACE) / FT;
-  // The backswing scale. Every level has the marks and the live percentage. The meter level adds a live distance and a flag for a flat putt of this length.
+  // The cue on every level: the putter flashes and changes colour as it reaches each quarter of a full backswing.
+  const cue = pull => SCENE.cue(CUES[Math.min(4, Math.floor(pull / FULL * 4)) - 1]);
+  // The backswing scale, for the meter level only: marks, a live percentage and distance, and a flag for a flat putt of this length. Other levels just mark the last backswing.
   // All distances are for a flat, standard green, so working out the speed and slope of the real one is always up to the player.
   function gauge() {
     const k = 1 / scale(), cur = stroke ? Math.min(stroke.pull, 341) : 0, meter = level().meter, y1 = FULL * k; let s = '';
     const text = (x, y, t, size, fill = '#fff') => `<text x="${x}" y="${y}" text-anchor="end" class="mt" style="font-size:${size}px;fill:${fill}">${t}</text>`;
+    if (!meter) {
+      if (lastPull) { const y = Math.min(lastPull, 341) * k; s = `<path d="M40 0V${y}" stroke="#fff" stroke-width="2" opacity=".45"/><path d="M32 0H42" stroke="#fff" stroke-width="3" opacity=".85"/><path d="M26 ${y}H42" stroke="#ffd23e" stroke-width="5"/>` + text(20, y + 6, 'Last', 18, '#ffd23e') + (cur > 2 ? `<circle cx="40" cy="${cur * k}" r="7" fill="#fff" stroke="#0009" stroke-width="1.5"/>` : ''); }
+      $('gauge').innerHTML = s; return;
+    }
     s += `<path d="M40 0V${y1}" stroke="#000" stroke-width="9" opacity=".35" stroke-linecap="round"/><path d="M40 0V${y1}" stroke="#fff" stroke-width="3" opacity=".8"/>`;
     for (let i = 0; i <= 20; i++) { const y = y1 * i / 20, big = i % 5 === 0, hit = cur > 2 && cur >= FULL * i / 20; s += `<path d="M${big ? 26 : 34} ${y}H42" stroke="${hit ? '#ffd23e' : '#fff'}" stroke-width="${big ? 4 : 2}" opacity="${big ? 1 : 0.7}"/>`;
       const lift = i === 20 ? 14 : 0; if (big && i) s += text(22, y + 3 - lift, `${i * 5}%`, 20, hit ? '#ffd23e' : '#fff') + text(22, y + 18 - lift, `${Math.round(rolls(FULL * i / 20))} ft`, 15); }
     s += text(44, -10, `Speed ${STANDARD} green`, 14);
-    if (meter && !table.balls.length && !table.pins.length) { const y = Math.min(330, TR.flatStrike(STANDARD, P.D) / PACE) * k; s += `<path d="M28 ${y}H46" stroke="#c8202b" stroke-width="4"/><path d="M-22 ${y + 9}v-19l-15 5.5 15 5.5" fill="#c8202b" stroke="#fff" stroke-width="1.5"/>`; }
-    if (lastPull) { const y = Math.min(lastPull, 341) * k; s += `<path d="M32 ${y}l12 -7v14z" fill="#ffd23e" stroke="#0009"/>`; if (!(cur > 2 && Math.abs(cur - lastPull) * k < 34)) s += text(meter ? -42 : -24, y + 6, `Last ${pct(lastPull)}%`, 17, '#ffd23e'); }
-    if (cur > 2) { const y = cur * k; s += `<path d="M40 0V${y}" stroke="#c8202b" stroke-width="6"/><circle cx="40" cy="${y}" r="8" fill="#fff" stroke="#c8202b" stroke-width="4"/>` + text(meter ? -42 : -24, y + 11, `${pct(cur)}%`, 38) + (meter ? text(-42, y + 30, ftText(rolls(cur) * FT), 20) : ''); }
+    if (!table.balls.length && !table.pins.length) { const y = Math.min(330, TR.flatStrike(STANDARD, P.D) / PACE) * k; s += `<path d="M28 ${y}H46" stroke="#c8202b" stroke-width="4"/><path d="M-22 ${y + 9}v-19l-15 5.5 15 5.5" fill="#c8202b" stroke="#fff" stroke-width="1.5"/>`; }
+    if (lastPull) { const y = Math.min(lastPull, 341) * k; s += `<path d="M32 ${y}l12 -7v14z" fill="#ffd23e" stroke="#0009"/>`; if (!(cur > 2 && Math.abs(cur - lastPull) * k < 34)) s += text(-42, y + 6, `Last ${pct(lastPull)}%`, 17, '#ffd23e'); }
+    if (cur > 2) { const y = cur * k; s += `<path d="M40 0V${y}" stroke="#c8202b" stroke-width="6"/><circle cx="40" cy="${y}" r="8" fill="#fff" stroke="#c8202b" stroke-width="4"/>` + text(-42, y + 11, `${pct(cur)}%`, 38) + text(-42, y + 30, ftText(rolls(cur) * FT), 20); }
     $('gauge').innerHTML = s;
   }
   function beginStroke(x, y, t) { stroke = { x0: x, y0: y, pull: 0, top: 0, topX: x, fwd: false, y, half: 0, prev: [0, t], k: scale() }; wake(); $('aimText').hidden = true; }
@@ -173,7 +180,7 @@
     const s = stroke, d = Math.max(0, (y - s.y0) * s.k), was = s.prev;
     if (!s.fwd) { if (d >= s.top) { s.top = d; s.topX = x; } else if (s.top - d > 7) { s.fwd = true; s.low = d; s.half = 0; } }
     else { if (d < s.low) s.low = d; else if (d - s.low > 9) { s.fwd = false; s.top = d; s.topX = x; } } // went back again: a new backswing
-    s.pull = d; SCENE.setPutter(B, aim, d * 0.0028, true);
+    s.pull = d; SCENE.setPutter(B, aim, d * 0.0028, true); cue(S.stroke === 'true' ? s.top : d); // back and through is struck at the top of the backswing, so the colour stays with it
     if (S.stroke === 'true' && s.fwd) {
       const cross = lv => was[0] > lv && d <= lv ? was[1] + (t - was[1]) * (was[0] - lv) / (was[0] - d) : 0;
       if (!s.half) s.half = cross(s.top / 2);
@@ -191,7 +198,7 @@
     if (!stroke) return; const s = stroke;
     if (S.stroke !== 'true' && s.pull > 9) { putt(s.pull, 1, 0); return; }
     if (S.stroke === 'true' && s.top > 25) say('Stepped off. Draw back, then stroke up through the ball without letting go.');
-    stroke = null; SCENE.setPutter(B, aim, 0, true); $('aimText').hidden = false; gauge();
+    stroke = null; SCENE.setPutter(B, aim, 0, true); cue(0); $('aimText').hidden = false; gauge();
   }
   function putt(pull, tempo, face) {
     const v0 = Math.min(8.2, pull * PACE) * tempo; lastPull = pull; stroke = null; phase = 'roll'; show([]); say(''); SCENE.aimR.visible = false; SCENE.pin(false);
@@ -404,12 +411,12 @@
       '<p>Take your stance, drag anywhere to aim, then tap <b>Set the line</b>.</p><p>You choose where the ball <b>starts</b>, not where it finishes. If the green slopes, aim to the high side and let it curl back.</p>'],
     () => { const t = S.stroke === 'true'; return [t ? 'Back and through' : 'Pull and release', pic(`<circle cx="160" cy="46" r="8" fill="#fff"/><g>${putterPic(160, 58)}<circle cx="160" cy="84" r="11" fill="#fff" opacity=".55"/><animateTransform attributeName="transform" type="translate" dur="2.4s" repeatCount="indefinite" keyTimes="0;.15;.6;.72;1" values="0 0;0 0;0 42;0 -4;0 -4" calcMode="spline" keySplines="0 0 1 1;.4 0 .6 1;.5 0 .9 .6;0 0 1 1"/></g>`, 'A putter drawn straight back, then through the ball'),
       t ? '<p>Put a finger anywhere, draw back, then stroke up through the ball in one smooth move.</p><ul><li><b>Slow into the ball</b> and it comes up short.</li><li><b>Jab at it</b> and it runs on.</li><li><b>Swing across it</b> and you push or pull it.</li></ul>' : '<p>Pull back from anywhere on the screen and let go. How far you pull sets the pace. For more feel, switch the stroke to back and through on the menu.</p>']; },
-    () => ['How far back?', `<div class="try"><div class="tryt"><b id="tryP"></b><span>backswing</span><b id="tryF"></b><span>of roll</span></div><div class="lane"><i id="tryB"></i><u style="left:25%">25</u><u style="left:50%">50</u><u style="left:75%">75</u><u style="left:100%">100 ft</u></div><input id="tryR" type="range" min="5" max="100" value="25" aria-label="Backswing, per cent"><div class="chips">${[25, 50, 100].map(v => `<button data-t="${v}">${v}%</button>`).join('')}</div></div>`,
-      `<p><b>Twice as far back rolls four times as far.</b> Try 25%, then 50%.</p><p>Why? Twice the backswing makes the ball twice as fast. It then covers twice the ground each second, and takes twice as long to stop. Twice times twice is four.</p><p>It works out well for short putts: 5 ft is a ${back(5)}% backswing. If the scale were even it would be ${Math.round(5 / rolls(FULL) * 100)}%, a tiny twitch.</p>`],
+    () => ['How far back?', `<div class="try"><div class="tryt"><b id="tryP"></b><span>backswing</span><b id="tryF"></b><span>of roll</span></div><div class="lane"><i id="tryB"></i><u style="left:25%">25</u><u style="left:50%">50</u><u style="left:75%">75</u><u style="left:100%">100 ft</u></div><input id="tryR" type="range" min="5" max="100" value="25" aria-label="Backswing, per cent"><div class="chips cues">${CUES.map((c, i) => `<button data-t="${i * 25 + 25}" style="--c:${c}">${i * 25 + 25}%</button>`).join('')}</div></div>`,
+      `<p><b>The putter flashes and changes colour</b> at each of these points. Learn how far each one rolls.</p><p><b>Twice as far back rolls four times as far.</b> Twice the backswing makes the ball twice as fast. It then covers twice the ground each second, and takes twice as long to stop. Twice times twice is four.</p><p>So 5 ft is a ${back(5)}% backswing. On an even scale it would be ${Math.round(5 / rolls(FULL) * 100)}%, a tiny twitch.</p>`],
     () => ['Allow for the green', `<div class="spd">${[7, 10, 13].map(sp => { const f = TR.flatRoll(sp, back(20) / 100 * FULL * PACE) / FT; return `<div><span>Speed ${sp}</span><i style="width:${f * 2.1}%"></i><b>${Math.round(f)} ft</b></div>`; }).join('')}</div>`,
-      `<p>The same ${back(20)}% backswing on three flat greens. The scale is always for a <b>flat, speed ${STANDARD} green</b>, so the rest is up to you. The speed is under the distance at the top.</p><ul><li><b>Faster green, or downhill:</b> less backswing, more curl.</li><li><b>Slower green, or uphill:</b> more backswing, less curl.</li></ul>
+      `<p>The same ${back(20)}% backswing on three flat greens. The distances are always for a <b>flat, speed ${STANDARD} green</b>, so the rest is up to you. The speed is under the distance at the top.</p><ul><li><b>Faster green, or downhill:</b> less backswing, more curl.</li><li><b>Slower green, or uphill:</b> more backswing, less curl.</li></ul>
       <table class="sc"><tr>${[5, 10, 20, 30, 40, 60].map(f => `<th>${f} ft</th>`).join('')}</tr><tr>${[5, 10, 20, 30, 40, 60].map(f => `<td>${back(f)}%</td>`).join('')}</tr></table>`],
-    () => ['Easy, Normal or Pro', '', `<ul>${Object.values(LEVELS).map(l => `<li><b>${l.name}</b> ${l.note}</li>`).join('')}</ul><p>The grid and the backswing scale are there on all three, and a yellow arrow marks your last backswing. Today's five is always on ${LEVELS[DAILY].name}, so everyone gets the same test.</p>`]
+    () => ['Easy, Normal or Pro', '', `<ul>${Object.values(LEVELS).map(l => `<li><b>${l.name}</b> ${l.note}</li>`).join('')}</ul><p>The grid and the putter's colours are there on all three, and a yellow mark shows your last backswing. Today's five is always on ${LEVELS[DAILY].name}, so everyone gets the same test.</p>`]
   ];
   const back = ft => Math.round(TR.flatStrike(STANDARD, ft * FT) / PACE / FULL * 100);
   // after: what to start once the guide is finished or skipped. at: the page to open on.
@@ -418,7 +425,7 @@
     sheet(`<div class="gh"><h2>${title}</h2><span>${at + 1} of ${n}</span></div>${art}<div class="gb">${body}</div><div class="acts"></div>`,
       [at < n - 1 ? ['Next', () => help(after, at + 1), 1] : [go ? 'Play' : 'Got it', end, 1], ...(at ? [['Back', () => help(after, at - 1)]] : []), ...(at < n - 1 ? [[go ? 'Skip' : 'Close', end]] : [])]);
     if ($('tryR')) {
-      const set = v => { const f = TR.flatRoll(STANDARD, v / 100 * FULL * PACE) / FT; $('tryR').value = v; $('tryP').textContent = v + '%'; $('tryF').textContent = Math.round(f) + ' ft'; $('tryB').style.width = Math.min(100, f) + '%'; for (const b of $('card').querySelectorAll('[data-t]')) b.setAttribute('aria-checked', +b.dataset.t === +v); };
+      const set = v => { const f = TR.flatRoll(STANDARD, v / 100 * FULL * PACE) / FT; $('tryR').value = v; $('tryP').textContent = v + '%'; $('tryF').textContent = Math.round(f) + ' ft'; $('tryB').style.width = Math.min(100, f) + '%'; $('tryB').style.background = CUES[Math.floor(v / 25) - 1] || '#dfe5ea'; for (const b of $('card').querySelectorAll('[data-t]')) b.setAttribute('aria-checked', +b.dataset.t === +v); };
       $('tryR').oninput = e => set(e.target.value); for (const b of $('card').querySelectorAll('[data-t]')) b.onclick = () => set(b.dataset.t); set(25);
     }
   }
@@ -480,7 +487,7 @@
   let last = 0;
   function frame(ms) {
     const dt = Math.min(0.1, (ms - last) / 1000 || 0.016); last = ms; now += dt;
-    if (hold && phase === 'putt') { hold = Math.min(330, hold + dt * 110); SCENE.setPutter(B, aim, hold * 0.0028, true); stroke = { pull: hold }; gauge(); stroke = null; }
+    if (hold && phase === 'putt') { hold = Math.min(330, hold + dt * 110); SCENE.setPutter(B, aim, hold * 0.0028, true); cue(hold); stroke = { pull: hold }; gauge(); stroke = null; }
     if (phase === 'menu') camOrbit({ x: P.green.hole.x, z: P.green.hole.z, a: now * 0.06, d: portrait() ? 9 : 5.2, h: portrait() ? 2 : 1.5, up: portrait() ? -2.1 : 0.4 });
     else if (phase === 'read' || phase === 'line') camOrbit(orbit); else if (phase === 'putt') camPutt(); else { if (phase === 'roll') roll(dt); if (phase !== 'putt') camRoll(); }
     moveCam(dt); SCENE.render(dt);
