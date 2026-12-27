@@ -263,7 +263,7 @@
     } else if (mode === 'trick') {
       if (inHole) { inRow++; const stars = inRow >= 2 ? 3 : tries <= 3 ? 2 : 1; const was = S.tricks[tn] || 0; if (stars > was) S.tricks[tn] = stars; save(); text = inRow >= 2 ? 'Twice running. No fluke. Three stars.' : `${tries === 1 ? 'First go' : `Took ${tries} tries`}. ${'One star,Two stars'.split(',')[stars - 1] || ''}. Do it again now for three.`; } else inRow = 0;
       const again = ['Go again', () => { const t = P; setPutt(t.green, t.x, t.z, t0(t)); aim = track.aimWas ?? t.base; }, !inHole || inRow < 2];
-      acts.push(again); const next = kindOf(TR.TRICKS[tn].kind).find(i => i > tn); acts.push(next != null ? ['Next trick', () => startTrick(next), inHole && inRow >= 2] : ['All trick shots', () => { home(); trickSheet(); }, inHole && inRow >= 2]); acts.push(['Show a line', showLine]);
+      acts.push(again); const next = kindOf(TR.TRICKS[tn].kind).find(i => i > tn); if (next != null) acts.push(['Next trick', () => startTrick(next), inHole && inRow >= 2]); acts.push(['Choose a shot', pickTrick, next == null && inHole && inRow >= 2]); acts.push(['Show a line', showLine]);
     } else {
       acts.push([inHole ? 'New green' : 'Same putt again', inHole ? newPractice : samePutt, 1], [inHole ? 'Same putt again' : 'New green', inHole ? samePutt : newPractice], ['Show the line', showLine], ['Change length', pracSheet]);
     }
@@ -401,8 +401,9 @@
     sheet(`<h2>Trick shots</h2><div class="tk">${TR.TRICK_KINDS.map(([k, name, note]) => { const l = kindOf(k); return `<button data-k="${k}"><span class="kn"><b>${name}</b><em>${note}</em></span><span class="kc"><u>★</u> ${starsIn(l)} of ${l.length * 3}</span></button>`; }).join('')}</div><div class="acts"></div>`, [['Close', closeSheet]]);
     for (const b of $('card').querySelectorAll('[data-k]')) b.onclick = () => kindSheet(b.dataset.k);
   }
+  function pickTrick() { const k = TR.TRICKS[tn].kind; home(); kindSheet(k); } // back to the list this shot came from
   function kindSheet(k) {
-    sheet(`<h2>${TR.TRICK_KINDS.find(q => q[0] === k)[1]}</h2><p>One star for doing it, two if it takes three tries or fewer, three for doing it twice running.</p><div class="tk">${kindOf(k).map(i => { const n = S.tricks[i] || 0; return `<button data-i="${i}"><b>${esc(TR.TRICKS[i].name)}</b><span class="st" aria-label="${n} stars"><u>${'★'.repeat(n)}</u>${'★'.repeat(3 - n)}</span></button>`; }).join('')}</div><div class="acts"></div>`, [['Back', trickSheet, 1], ['Close', closeSheet]]);
+    sheet(`<h2>${TR.TRICK_KINDS.find(q => q[0] === k)[1]}</h2><p>One star for doing it, two if it takes three tries or fewer, three for doing it twice running.</p><div class="tk">${kindOf(k).map(i => { const n = S.tricks[i] || 0; return `<button data-i="${i}"><b>${esc(TR.TRICKS[i].name)}</b><span class="st" aria-label="${n} stars"><u>${'★'.repeat(n)}</u>${'★'.repeat(3 - n)}</span></button>`; }).join('')}</div><div class="acts"></div>`, [['All categories', trickSheet, 1], ['Close', closeSheet]]);
     for (const b of $('card').querySelectorAll('[data-i]')) b.onclick = () => startTrick(+b.dataset.i);
   }
   function pracSheet() {
@@ -462,7 +463,7 @@
   $('levels').onclick = e => { const l = e.target.dataset.l; if (l) { S.level = l; save(); menu(); } };
   $('strokeOpt').onclick = () => { S.stroke = S.stroke === 'true' ? 'simple' : 'true'; save(); menu(); }; $('soundOpt').onclick = () => { S.sound = S.sound ? 0 : 1; save(); wake(); menu(); };
   // The ? button opens the guide at the step you are on.
-  $('howOpt').onclick = () => help(); $('helpBtn').onclick = () => help(null, phase === 'putt' ? (aiming ? 1 : 3) : 0); $('homeBtn').onclick = home; $('toPutt').onclick = $('toAim').onclick = () => enterPutt(); $('toStroke').onclick = () => enterPutt('stroke'); $('toRead').onclick = () => enterRead('ball');
+  $('howOpt').onclick = () => help(); $('helpBtn').onclick = () => help(null, phase === 'putt' ? (aiming ? 1 : 3) : 0); $('homeBtn').onclick = () => mode === 'trick' ? pickTrick() : home(); $('toPutt').onclick = $('toAim').onclick = () => enterPutt(); $('toStroke').onclick = () => enterPutt('stroke'); $('toRead').onclick = () => enterRead('ball');
   const flipGrid = () => { grid = !grid; drawGrid(true); if (grid) say('Dots roll downhill. The faster they go, the steeper it is.'); };
   $('gridBtn2').onclick = flipGrid;
   $('views').onclick = e => { const v = e.target.dataset.v; if (v === 'grid') flipGrid(); else if (v) viewFrom(v); };
