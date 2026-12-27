@@ -391,6 +391,10 @@ const TR = (() => {
     return d.map((f, i) => ({ seed: (seed + i * 1009) >>> 0, feet: f }));
   }
 
+  // The weekend tournament: key is the Friday as yyyymmdd, round is 1 to 3. A different course each week, the same greens for everyone.
+  const tourCourse = key => Math.floor(Date.UTC(Math.floor(key / 1e4), Math.floor(key / 100) % 100 - 1, key % 100) / 6048e5) % COURSES.length;
+  const tourSet = (key, round) => nineSet((key * 131 + round * 77171) >>> 0);
+
   /* ---------- trick shots ---------- */
   const peg = (x, z, r = 0.005, kind = 'tee') => ({ x1: x, z1: z, x2: x, z2: z, r, e: 0.4, kind });
   const board = (x1, z1, x2, z2, e = 0.6) => ({ x1, z1, x2, z2, r: 0.05, e, kind: 'board' });
@@ -466,6 +470,6 @@ const TR = (() => {
     return { green: g, x: t.x, z: t.z, best, aim0: t.balls && t.aim0 == null ? Math.atan2(t.balls[t.balls.length - 1].x - t.x, t.balls[t.balls.length - 1].z - t.z) : t.aim0, limit: t.limit, name: t.name, tip: t.tip };
   }
 
-  return { G, HOLE_R, BALL_R, FT, rng, clamp, height, grad, edge, steep, stimpDecel, newBall, strike, step, run, PIN, rack, newTable, stepAll, settled, potted, bowlScore, bowlLanes, flatRoll, flatStrike, surface, rampAt, cleared, solve, makeGreen, makePutt, blankGreen, COURSES, tourAverage, dailySet, nineSet, TRICKS, TRICK_KINDS, TRICK_LINES, buildTrick };
+  return { G, HOLE_R, BALL_R, FT, rng, clamp, height, grad, edge, steep, stimpDecel, newBall, strike, step, run, PIN, rack, newTable, stepAll, settled, potted, bowlScore, bowlLanes, flatRoll, flatStrike, surface, rampAt, cleared, solve, makeGreen, makePutt, blankGreen, COURSES, tourAverage, dailySet, nineSet, tourCourse, tourSet, TRICKS, TRICK_KINDS, TRICK_LINES, buildTrick };
 })();
 if (typeof module !== 'undefined') module.exports = TR;

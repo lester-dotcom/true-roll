@@ -73,10 +73,13 @@ h1 span+span i{background-color:var(--red)}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #gauge .mt{font:700 24px 'Barlow Condensed',sans-serif;fill:#fff;paint-order:stroke;stroke:#0009;stroke-width:4px}
 .card p b{font-size:20px}
-.lbh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px}.lbh b{font-size:26px}.lbh .chips{margin:0}
+.lbh{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px}.lbh b{font-size:26px}.lbh .chips{margin:0;flex-wrap:nowrap}.lbh .chips button{padding:0 8px}
 .lb{width:100%;border-collapse:collapse;margin:6px 0 0}.lb td,.lb th{padding:7px 4px;border-top:2px solid var(--line);text-align:right;font-weight:600}.lb th{border:0;font-size:13px;color:#3d5a47;padding:2px 4px}.lb :is(td,th):nth-child(2){text-align:left;width:60%;overflow-wrap:anywhere}.lb td:first-child{text-align:left}
 .lb .me td{background:var(--deep);color:#fff}
 .ask{display:flex;gap:8px;margin:6px 0 10px}.ask input{flex:1;font:600 16px Barlow,sans-serif;color:var(--ink);background:#fff;border:2px solid var(--line);border-radius:6px;padding:0 12px;min-height:46px;-webkit-user-select:text;user-select:text}.ask button,#lbInv{background:var(--deep);color:#fff}#lbAsk label{font-size:15px;font-weight:600}
+.lb.tour :is(td,th):nth-child(2){width:46%}.lb .cut td{width:auto;text-align:left!important;font-size:13px;color:var(--red);padding:4px}
+.tc{display:flex;gap:12px;align-items:center;margin:8px 0}.tc img{width:112px;height:auto;border-radius:6px;flex:none}.tc p{margin:0}.tc b{display:block;font-size:22px}
+.rds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.rds div{border:2px solid var(--line);border-radius:6px;padding:6px 4px;text-align:center}.rds span{display:block;font-size:14px;color:#3d5a47}.rds b{font-size:22px}.rds .now{border-color:var(--red)}.rds .done{background:var(--deep);border-color:var(--deep);color:#fff}.rds .done span{color:#fff}
 .small{font-size:14px;color:#3d5a47}.bad{color:var(--red);font-weight:700}
 .tiles:has(.fr)+#note{top:calc(138px + var(--top))}
 .cs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0 4px}
