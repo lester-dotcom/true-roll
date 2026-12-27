@@ -60,9 +60,17 @@ const TR = (() => {
   }
   // A ramp curves up from nothing, so the ball rolls on smoothly, then runs straight to a sharp lip h high.
   const CURVE = 0.35;
-  function rampAt(q, x, z) { // [height, slope along the ramp], or null off it
+  // A bank is a curved wall, like the outside of a velodrome: r is where it starts to rise from the grass, w how wide it is, h how high,
+  // and it runs from angle t0 to t1 round the middle x, z. It gets steeper towards the top, so a faster ball climbs higher and still comes round. Each end rises from flat over FADE radians.
+  const FADE = 0.55;
+  function rampAt(q, x, z) { // [height, slope in x, slope in z], or null off it
+    if (q.r) {
+      const dx = x - q.x, dz = z - q.z, d = Math.hypot(dx, dz), t = Math.atan2(dx, dz); if (d < q.r || d > q.r + q.w || t < q.t0 || t > q.t1) return null;
+      const e = (d - q.r) / q.w, near = Math.min(1, (t - q.t0) / FADE, (q.t1 - t) / FADE), f = near * near * (3 - 2 * near); // f: 0 at the ends, 1 along the middle
+      const k = 2 * q.h * e * f / q.w / d, m = near < 1 ? 6 * near * (1 - near) / FADE * (t - q.t0 < q.t1 - t ? 1 : -1) * q.h * e * e / d / d : 0; return [q.h * e * e * f, k * dx + m * dz, k * dz - m * dx];
+    }
     const p = onStrip(q, x, z); if (!p) return null;
-    const t = p[0] / q.l, k = q.h / (1 - CURVE / 2); return t < CURVE ? [k * t * t / (2 * CURVE), k * t / CURVE / q.l] : [k * (t - CURVE / 2), k / q.l];
+    const t = p[0] / q.l, k = q.h / (1 - CURVE / 2), m = (t < CURVE ? k * t / CURVE : k) / q.l; return [t < CURVE ? k * t * t / (2 * CURVE) : k * (t - CURVE / 2), m * Math.sin(q.a), m * Math.cos(q.a)];
   }
   function surface(g, x, z) { let h = height(g, x, z); if (g.ramps) for (const q of g.ramps) { const p = rampAt(q, x, z); if (p) h += p[0]; } return h; }
   const inWater = (g, x, z) => g.water.some(q => onStrip(q, x, z)) && !g.planks.some(q => onStrip(q, x, z));
@@ -81,7 +89,7 @@ const TR = (() => {
     if (b.st === 'cup') { const n = 4; for (let i = 0; i < n && b.st === 'cup'; i++) cupStep(b, g, dt / n); return; }
     if (b.st === 'air') { airStep(b, g, dt, noHole); return; }
     grad(g, b.x, b.z, tmp);
-    const x0 = b.x, z0 = b.z, on = b.ramp && rampAt(b.ramp, x0, z0); if (on) { tmp[0] += on[1] * Math.sin(b.ramp.a); tmp[1] += on[1] * Math.cos(b.ramp.a); }
+    const x0 = b.x, z0 = b.z, on = b.ramp && rampAt(b.ramp, x0, z0); if (on) { tmp[0] += on[1]; tmp[1] += on[2]; }
     const gx = tmp[0], gz = tmp[1], dec = decelAt(g, b.x, b.z);
     const sx = b.vx - b.wx, sz = b.vz - b.wz, slip = Math.hypot(sx, sz);
     let sp = Math.hypot(b.vx, b.vz);
@@ -119,7 +127,7 @@ const TR = (() => {
     for (const q of g.ramps) {
       const p = rampAt(q, b.x, b.z); if (!p) continue;
       if (p[0] < 0.012) { b.ramp = q; return false; }
-      const sa = Math.sin(q.a), ca = Math.cos(q.a), end = (x0 - q.x) * sa + (z0 - q.z) * ca > q.l, nx = end ? sa : ca, nz = end ? ca : -sa, vn = b.vx * nx + b.vz * nz; // the back or a side
+      const D = Math.hypot(x0 - q.x, z0 - q.z), sa = q.r ? (x0 - q.x) / D : Math.sin(q.a), ca = q.r ? (z0 - q.z) / D : Math.cos(q.a), end = q.r ? D > q.r + q.w : (x0 - q.x) * sa + (z0 - q.z) * ca > q.l, nx = end ? sa : ca, nz = end ? ca : -sa, vn = b.vx * nx + b.vz * nz; // the back or a side
       b.x = x0; b.z = z0; b.vx -= 1.4 * vn * nx; b.vz -= 1.4 * vn * nz; b.wx = b.vx; b.wz = b.vz; b.hit = Math.max(b.hit, Math.abs(vn));
     }
     return false;
@@ -390,6 +398,8 @@ const TR = (() => {
   const strip = (x, z, l, w, a = 0) => ({ x, z, l, w, a }), ramp = (x, z, l, h, w = 0.34, a = 0) => ({ x, z, l, h, w, a });
   // Water runs across the line: z0 to z1, much wider than the green. A log is a board low enough to jump.
   const stream = (z0, z1) => strip(0, z0, z1 - z0, 60), log = (x1, z1, x2, z2) => ({ x1, z1, x2, z2, r: 0.035, e: 0.4, h: 0.055, kind: 'board' });
+  const dish = (x, z, a = 0.05, s = 0.5) => ({ x, z, s, a: -a }), stop = (x, z) => ({ x, z, s: 0.55, a: 0.12 }); // a shallow dish round the hole gathers a ball that is a little off for pace or line, and a stop is a mound behind it that sends a fast one back
+  const bank = (x, z, r, t0, t1, h = 0.22, w = 0.42) => ({ x, z, r, w, h, t0, t1 });
   const lane = (D, o) => ({ stimp: 10, hole: { x: 0, z: D / 2 }, tee: { x: 0, z: -D / 2 }, noHole: true, ...o });
   // Saved stars go by position in this list, so new shots go on the end. kind is the category each is shown in.
   const TRICK_KINDS = [['gates', 'Gates', 'Thread the ball through the gaps.'], ['slopes', 'Big slopes', 'Miles of break. Trust it.'], ['bounce', 'Rebounds', 'Use the boards.'], ['snooker', 'Snooker', 'Knock the red in. Your ball stays out.'], ['spares', 'Bowling spares', 'One ball. Clear every pin.'], ['ramps', 'Ramps', 'Take off, clear the trouble, then hole it.']];
@@ -427,16 +437,19 @@ const TR = (() => {
     { kind: 'spares', name: 'The picket fence', tip: 'Four in a line. Start the front one and let them topple.', spare: [1, 2, 4, 7], g: lane(2.6, { tilt: [0.008, 0.01], look: 2 }) },
     { kind: 'spares', name: 'The baby split', tip: 'Two pins with a gap between. Squeeze through and clip both.', spare: [3, 10], g: lane(2.6, { bumps: [{ x: 0.4, z: -0.2, s: 0.7, a: 0.04 }], look: 1 }) },
     { kind: 'spares', name: 'The bedposts', tip: 'The famous one. Clip a post, then let the boards bring you back for the other.', spare: [7, 10], g: lane(2.2, { stimp: 11, look: 0, walls: [board(-0.27, 0.8, -0.27, 1.75, 0.9), board(0.27, 0.8, 0.27, 1.75, 0.9), board(-0.27, 1.75, 0.27, 1.75, 0.9)] }) },
-    { kind: 'ramps', name: 'The ski jump', tip: 'Up the ramp and over the water. Then it has to stop.', x: 0, z: -2.4, g: { tilt: [0, 0.012], stimp: 8.5, hole: { x: 0, z: 2.6 }, ramps: [ramp(0, -1.2, 0.55, 0.09)], water: [stream(-0.5, -0.15)], look: 0 } },
-    { kind: 'ramps', name: 'Over the log', tip: 'Too slow and you clatter into it.', x: -0.4, z: -2.2, g: { tilt: [0.012, 0.012], stimp: 8.5, hole: { x: 0, z: 2.4 }, ramps: [ramp(-0.3, -1.1, 0.5, 0.09, 0.34, 0.06)], walls: [log(-1.6, -0.3, 1.6, -0.3)], look: 2 } },
-    { kind: 'ramps', name: 'The long jump', tip: 'Twice the water, so twice the nerve. The bank beyond will slow it down.', x: 0, z: -3, g: { tiers: [{ x: 0, z: 1.8, nx: 0, nz: 1, h: 0.42, w: 0.7 }], stimp: 8.5, hole: { x: 0.15, z: 3.4 }, ramps: [ramp(0, -1.7, 0.6, 0.13)], water: [stream(-0.95, -0.2)], look: 1 } },
-    { kind: 'ramps', name: 'Jump and turn', tip: 'The hole is not where the ramp points. The slope will bring it round.', x: -0.9, z: -2.4, aim0: 0, limit: 0.5, g: { tilt: [-0.034, 0.012], stimp: 9, hole: { x: 0.1, z: 3.3 }, ramps: [ramp(-0.9, -1.3, 0.5, 0.085, 0.4)], water: [stream(-0.65, -0.35)], look: 0 } },
+    { kind: 'ramps', name: 'The ski jump', tip: 'Up the ramp and over the water. Then it has to stop.', x: 0, z: -2.4, g: { tilt: [0, 0.012], bumps: [dish(0, 2.7)], stimp: 8.5, hole: { x: 0, z: 2.7 }, ramps: [ramp(0, -1.2, 0.5, 0.09)], water: [stream(-0.66, -0.42)], look: 0 } },
+    { kind: 'ramps', name: 'Over the log', tip: 'Too slow and you clatter into it.', x: -0.4, z: -2.2, g: { tilt: [0.005, 0.012], bumps: [dish(0, 2.3, 0.06)], stimp: 8.5, hole: { x: 0, z: 2.3 }, ramps: [ramp(-0.3, -1.1, 0.5, 0.1, 0.34, 0.06)], walls: [log(-1.6, -0.42, 1.6, -0.42)], look: 2 } },
+    { kind: 'ramps', name: 'The long jump', tip: 'Twice the water, so twice the nerve. The bank beyond will slow it down.', x: 0, z: -3, g: { tiers: [{ x: 0, z: 1.8, nx: 0, nz: 1, h: 0.36, w: 0.7 }], bumps: [dish(0.1, 3.3, 0.07)], stimp: 8.5, hole: { x: 0.1, z: 3.3 }, ramps: [ramp(0, -1.7, 0.6, 0.14)], water: [stream(-1.05, -0.45)], look: 1 } },
+    { kind: 'ramps', name: 'Jump and turn', tip: 'The hole is not where the ramp points. The slope will bring it round.', x: -0.9, z: -2.4, aim0: 0, limit: 0.5, g: { tilt: [-0.022, 0.014], bumps: [dish(-0.2, 2.7, 0.08), stop(0.05, 3.6)], stimp: 9, hole: { x: -0.2, z: 2.7 }, ramps: [ramp(-0.9, -1.3, 0.5, 0.09, 0.4)], water: [stream(-0.76, -0.5)], look: 0 } },
     { kind: 'ramps', name: 'The slam dunk', tip: 'No rolling in. It has to drop straight out of the air.', x: 0, z: -1.4, g: { stimp: 9, hole: { x: 0, z: 1 }, ramps: [ramp(0, 0.1, 0.55, 0.11, 0.3)], water: [stream(0.68, 0.9), stream(1.12, 1.7)], look: 2 } },
-    { kind: 'ramps', name: 'Walk the plank', tip: 'No ramp, just one narrow bridge, and the slope is pulling you off it.', x: 0.3, z: -2.2, g: { tilt: [0.016, 0], stimp: 10, hole: { x: 0, z: 2.2 }, water: [stream(-0.5, 0.4)], planks: [strip(0.28, -0.55, 1, 0.2)], look: 1 } }
+    { kind: 'ramps', name: 'Walk the plank', tip: 'No ramp, just one narrow bridge, and the slope is pulling you off it.', x: 0.3, z: -2.2, g: { tilt: [0.011, 0.006], bumps: [dish(0, 1.7, 0.07)], stimp: 9, hole: { x: 0, z: 1.7 }, water: [stream(-1.2, -0.4)], planks: [strip(0.28, -1.25, 0.9, 0.2)], look: 1 } },
+    { kind: 'ramps', name: 'Up and round', tip: 'Run it up the banked curve and let it bring you all the way back.', x: -1, z: -1.7, aim0: 0, limit: 0.6, g: { bumps: [dish(1.1, -0.6, 0.11, 0.7), stop(1.1, -1.55)], stimp: 10, hole: { x: 1.1, z: -0.6 }, ramps: [bank(0, 0.5, 0.85, -1.5708, 1.5708, 0.38)], walls: [board(0, -2, 0, 1.05)], look: 0 } },
+    { kind: 'ramps', name: 'Round the pond', tip: 'No short cuts. The bank carries you round the outside of the water.', x: -1.1, z: -2.2, aim0: 0, limit: 0.6, g: { bumps: [dish(1.8, 0.97, 0.08), stop(2.7, 0.97)], stimp: 10, hole: { x: 1.8, z: 0.97 }, ramps: [bank(0, 0, 0.95, -1.5708, 0)], water: [strip(0.35, -1.5, 1.9, 1.7)], look: 2 } },
+    { kind: 'ramps', name: 'The S bend', tip: 'One bank flicks you to the other. Find the pace that rides them both.', x: -1.35, z: -2, aim0: 0, limit: 0.6, g: { bumps: [dish(1.36, 2.4, 0.08), stop(1.36, 3.3)], stimp: 10.5, hole: { x: 1.36, z: 2.4 }, ramps: [bank(-0.5, -0.4, 0.75, -1.5708, 0), bank(0.7, 1.4, 0.75, 1.5708, 3.1416)], walls: [board(-0.5, -1.9, -0.5, -0.5)], look: 1 } }
   ];
   ['gates', 'slopes', 'slopes', 'slopes', 'gates', 'gates', 'bounce', 'slopes', 'slopes', 'slopes', 'snooker', 'snooker', 'snooker', 'snooker'].forEach((k, i) => { TRICKS[i].kind = k; });
   const TRICK_LINES = { 5: [0.15, 2.8], 6: [0.978, 3.6], 7: [0.48, 2.68], 8: [0.228, 2.68], 10: [-0.193, 1.6], 11: [0.694, 1.7], 12: [0.577, 3.1], 13: [0.938, 1.8],
-    16: [0.246, 2.504], 18: [0.0814, 3.547], 19: [0.7816, 2.469], 20: [-0.3049, 2.119], 21: [0.3262, 3.861], 22: [0.245, 3.226], 23: [0.5208, 2.707], 24: [0.7828, 3.703], 25: [-0.1974, 2.067], 26: [0.0458, 2.901], 27: [0.9422, 1.802], 28: [0.0035, 2.942], 29: [0.014, 4.759], 30: [0.0105, 4.664], 31: [-0.0162, 5.569], 32: [-0.1151, 5.016], 33: [-0.0009, 4.011], 34: [0.1104, 3.612], 35: [0.0191, 4.994], 36: [0.0656, 3.884], 37: [0, 3.24], 38: [0.0019, 2.9] }; // lines the solver cannot find by itself: [angle, speed]
+    16: [0.246, 2.504], 18: [0.0814, 3.547], 19: [0.7816, 2.469], 20: [-0.3049, 2.119], 21: [0.3262, 3.861], 22: [0.245, 3.226], 23: [0.5208, 2.707], 24: [0.7828, 3.703], 25: [-0.1974, 2.067], 26: [0.0458, 2.901], 27: [0.9422, 1.802], 28: [0.0035, 2.942], 29: [0.014, 4.759], 30: [0.0105, 4.664], 31: [-0.0162, 5.569], 32: [-0.1151, 5.016], 33: [-0.0015, 3.45], 34: [0.1003, 3.249], 35: [0.013, 4.587], 36: [-0.0518, 3.47], 37: [0, 3.24], 38: [0.0166, 2.518], 39: [0.053, 2.979], 40: [-0.0507, 3.116], 41: [0.0427, 3.144] }; // lines the solver cannot find by itself: [angle, speed]
   function buildTrick(i) {
     const t = TRICKS[i], g = blankGreen(JSON.parse(JSON.stringify(t.g))); g.seed = 500 + i; if (t.balls) { g.balls = t.balls; g.blind = t.aim0 != null; } // blind: no straight route to the first ball
     if (t.spare) { g.spare = t.spare; t.x = g.tee.x; t.z = g.tee.z; } if (g.water && !g.planks) g.planks = [];

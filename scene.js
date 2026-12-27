@@ -223,14 +223,16 @@ const SCENE = (() => {
   { const x = deck.getContext('2d'); x.drawImage(boards, 0, 0, 128, 256); const g = x.createLinearGradient(0, 256, 0, 0); g.addColorStop(0, 'rgba(40,20,5,.45)'); g.addColorStop(0.5, 'rgba(255,240,210,0)'); g.addColorStop(1, 'rgba(255,244,220,.55)'); x.fillStyle = g; x.fillRect(0, 0, 128, 256);
     x.strokeStyle = '#fff'; x.lineWidth = 9; for (const y of [70, 130, 190]) { x.beginPath(); x.moveTo(36, y + 22); x.lineTo(64, y); x.lineTo(92, y + 22); x.stroke(); } for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#fff' : '#d4212c'; x.fillRect(i * 16, 0, 16, 18); } }
   const deckM = new T.MeshLambertMaterial({ map: new T.CanvasTexture(deck), side: T.DoubleSide });
+  const rail = document.createElement('canvas'); rail.width = 32; rail.height = 4; { const x = rail.getContext('2d'); x.fillStyle = '#d4212c'; x.fillRect(0, 0, 16, 4); x.fillStyle = '#fff'; x.fillRect(16, 0, 16, 4); }
+  const railT = new T.CanvasTexture(rail), railM = new T.MeshLambertMaterial({ map: railT, side: T.DoubleSide }); railT.wrapS = boardT.wrapT = T.RepeatWrapping;
   const pool = document.createElement('canvas'); pool.width = pool.height = 256;
   { const x = pool.getContext('2d'), r = TR.rng(9); x.fillStyle = '#1f6f9f'; x.fillRect(0, 0, 256, 256); for (let i = 0; i < 90; i++) { x.strokeStyle = r() < 0.6 ? 'rgba(150,215,240,.35)' : 'rgba(8,50,85,.4)'; x.lineWidth = 2 + r() * 4; const a = r() * 256, b = r() * 256, l = 14 + r() * 46; x.beginPath(); x.moveTo(a, b); x.quadraticCurveTo(a + l / 2, b - 7, a + l, b); x.stroke(); } }
-  const poolT = new T.CanvasTexture(pool); poolT.wrapS = poolT.wrapT = T.RepeatWrapping; poolT.repeat.set(40, 0.6);
+  const poolT = new T.CanvasTexture(pool); poolT.wrapS = poolT.wrapT = T.RepeatWrapping;
   const waterM = new T.MeshBasicMaterial({ map: poolT, side: T.DoubleSide }), bankM = new T.MeshLambertMaterial({ color: 0x5b4a35, side: T.DoubleSide });
   // A sheet laid along a strip: nu by nv squares, with y giving the height at each place.
   function sheet(q, u0, u1, v0, v1, nu, nv, y, mat) {
     const sa = Math.sin(q.a), ca = Math.cos(q.a), p = [], uv = [], ix = [], g = new T.BufferGeometry();
-    for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = u0 + (u1 - u0) * i / nu, v = v0 + (v1 - v0) * j / nv, x = q.x + u * sa + v * ca, z = q.z + u * ca - v * sa; p.push(x, y(x, z, u, j), z); uv.push(j / nv, i / nu); if (i < nu && j < nv) { const k = i * (nv + 1) + j; ix.push(k, k + nv + 1, k + 1, k + 1, k + nv + 1, k + nv + 2); } }
+    for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = u0 + (u1 - u0) * i / nu, v = v0 + (v1 - v0) * j / nv, x = q.x + u * sa + v * ca, z = q.z + u * ca - v * sa; p.push(x, y(x, z, u, j), z); uv.push(...(mat === waterM ? [v / 0.75, u / 0.6] : [j / nv, i / nu])); if (i < nu && j < nv) { const k = i * (nv + 1) + j; ix.push(k, k + nv + 1, k + 1, k + 1, k + nv + 1, k + nv + 2); } }
     g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals(); const m = new T.Mesh(g, mat); props.add(m); return m;
   }
   function wall(q, pts, y0, y1) { // an upright face following pts, each [along, across]
@@ -238,12 +240,24 @@ const SCENE = (() => {
     pts.forEach(([u, v], i) => { const x = q.x + u * sa + v * ca, z = q.z + u * ca - v * sa; p.push(x, y0(x, z), z, x, y1(x, z, u), z); if (i) ix.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1); });
     g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); props.add(new T.Mesh(g, sideM));
   }
+  // A banked curve: planks across it, a red and white rail along the top, and a skirt down to the grass behind.
+  function curve(q) {
+    const nu = 48, nv = 10, at = (i, d) => { const t = q.t0 + (q.t1 - q.t0) * i / nu; return [q.x + Math.sin(t) * d, q.z + Math.cos(t) * d]; }, R = q.r + q.w - 1e-6;
+    const up = (i, d) => { const [x, z] = at(Math.min(nu - 1e-4, Math.max(1e-4, i)), Math.min(R, Math.max(q.r + 1e-6, d))), p = TR.rampAt(q, x, z); return gh(x, z) + (p ? p[0] : 0); };
+    const mesh = (n, m, f, mat) => { const p = [], uv = [], ix = [], g = new T.BufferGeometry(); for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { const v = f(i, j); p.push(v[0], v[1], v[2]); uv.push(v[3], v[4]); if (i < n && j < m) { const k = i * (m + 1) + j; ix.push(k, k + m + 1, k + 1, k + 1, k + m + 1, k + m + 2); } }
+      g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals(); props.add(new T.Mesh(g, mat)); };
+    const len = (q.t1 - q.t0) * (q.r + q.w); // the planks keep the same width whatever the curve
+    mesh(nu, nv, (i, j) => { const d = q.r + q.w * j / nv, [x, z] = at(i, d); return [x, up(i, d) + 0.003, z, j / nv, i / nu * len / 0.55]; }, boardM);
+    mesh(nu, 1, (i, j) => { const [x, z] = at(i, R); return [x, j ? up(i, R) + 0.003 : gh(x, z), z, 0, 0]; }, sideM);
+    mesh(nu, 1, (i, j) => { const [x, z] = at(i, R + (j ? 0.03 : -0.012)); return [x, up(i, R) + 0.012, z, i / nu * len / 0.5, j]; }, railM);
+  }
   function buildStrips(g) {
     for (const q of g.water || []) { // the banks show as a dark edge either side
       const w = Math.min(q.w, 30) / 2; sheet(q, -0.025, q.l + 0.025, -w, w, 2, 150, (x, z) => gh(x, z) + 0.004, bankM); sheet(q, 0, q.l, -w, w, 2, 150, (x, z) => gh(x, z) + 0.007, waterM);
     }
     for (const q of g.planks || []) { sheet(q, 0, q.l, -q.w / 2, q.w / 2, 12, 1, (x, z) => gh(x, z) + 0.012, boardM); }
     for (const q of g.ramps || []) {
+      if (q.r) { curve(q); continue; }
       const lift = (x, z, u) => gh(x, z) + TR.rampAt({ ...q, x: 0, z: 0, a: 0 }, 0, Math.min(u, q.l))[0] + 0.002, e = [...Array(17)].map((_, i) => q.l * i / 16), h = q.w / 2;
       sheet(q, 0, q.l, -h, h, 16, 1, (x, z, u) => lift(x, z, u), deckM); for (const v of [-h, h]) wall(q, e.map(u => [u, v]), gh, lift); wall(q, [[q.l, -h], [q.l, h]], gh, lift);
     }
