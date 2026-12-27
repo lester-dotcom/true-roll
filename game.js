@@ -10,7 +10,7 @@
   const AIM = 0.0009;       // radians of aim for each pixel dragged
 
   /* ---------- saved on this device ---------- */
-  const KEY = 'trueroll1', S = { name: '', grp: '', uid: '', queue: [], sent: 0, level: 'normal', bests: {}, bowls: {}, bowl: null, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, tour: null, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, putts: [], firsts: [], course: 0, prac: { ft: 10, sp: 0, c: 0 } };
+  const KEY = 'trueroll1', S = { name: '', grp: '', uid: '', queue: [], sent: 0, level: 'normal', bests: {}, bowls: {}, bowl: null, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, tour: null, car: null, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, putts: [], firsts: [], course: 0, prac: { ft: 10, sp: 0, c: 0 } };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* no storage: play without saving */ }
   if (S.best != null) { S.bests.normal = S.best; S.best = null; } // scores from before there were levels
   if (S.prac.c == null) { S.prac.c = 0; S.prac.sp = 0; } // practice saved before there were courses
@@ -94,7 +94,7 @@
     enterRead('ball');
   }
   const best = () => P.best || (P.best = TR.solve(P.green, P.x, P.z));
-  const scored = () => ['daily', 'nine', 'tour'].includes(mode), counted = () => scored() || mode === 'bowl'; // counted: a score is kept, so looks are limited
+  const scored = () => ['daily', 'nine', 'tour', 'career'].includes(mode), counted = () => scored() || mode === 'bowl'; // counted: a score is kept, so looks are limited
 
   function show(o) { for (const id of ['readBar', 'puttBar', 'result', 'gauge', 'aimText', 'feel']) $(id).toggleAttribute('hidden', !o.includes(id)); } // the gauge is an SVG, which has no hidden property
   function say(t) { $('note').textContent = t || ''; }
@@ -289,7 +289,7 @@
       let done = inHole; if (!inHole && left < 0.32) { set.n++; done = true; text += ' Tapped in.'; }
       if (done) {
         set.scores[set.i] = set.n; S.firsts.push(set.n); S.firsts = S.firsts.slice(-KEEP); S.st.holes++; if (set.n === 1) S.st.one++; const ft = set.list[set.i].feet; S.st.sg += TR.tourAverage(ft) - set.n;
-        text = `${text} ${set.n === 1 ? 'One putt' : set.n + ' putts'} from ${ft} ft. A tour pro averages ${TR.tourAverage(ft).toFixed(2)}.`; set.cur = null; set.done = set.i + 1; persist();
+        text = `${text} ${set.n === 1 ? 'One putt' : set.n + ' putts'} from ${ft} ft. ${mode === 'career' ? standing(set.i + 1) : `A tour pro averages ${TR.tourAverage(ft).toFixed(2)}.`}`; set.cur = null; set.done = set.i + 1; persist();
         acts.push([set.i + 1 < set.list.length ? 'Next green' : 'See your card', () => nextHole(), 1], ['Show the line', showLine]);
       } else { set.cur = [B.x, B.z]; persist(); acts.push([`Putt again from ${ftText(left)}`, () => { const g = P.green; setPutt(g, B.x, B.z); }, 1]); }
       sign();
@@ -318,7 +318,8 @@
 
   /* ---------- modes ---------- */
   function persist() { if (mode === 'daily') S.daily = { key: set.key, level: set.level, near: set.near, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; if (mode === 'nine') S.nine = { seed: set.seed, course: set.course, level: set.level, near: set.near, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 };
-    if (mode === 'tour') S.tour.r[set.round - 1] = { near: set.near, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; save(); }
+    if (mode === 'tour') S.tour.r[set.round - 1] = { near: set.near, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 };
+    if (mode === 'career') S.car.rd = { level: set.level, near: set.near, i: set.i, n: set.n, scores: set.scores, cur: set.cur, done: set.done || 0 }; save(); }
   function playHole() {
     const s = set.list[set.i], p = TR.makePutt(s.seed, s.feet, set.course ? { course: set.course } : {}); $('menu').hidden = true; $('hud').hidden = false;
     if (set.cur) setPutt(p.green, set.cur[0], set.cur[1]); else setPutt(p.green, p.x, p.z, { best: p.best }); moveSnap();
@@ -372,7 +373,7 @@
   }
 
   function card() {
-    if (mode === 'tour') { tourCard(); return; }
+    if (mode === 'tour') { tourCard(); return; } if (mode === 'career') { careerCard(); return; }
     const tot = set.scores.reduce((a, b) => a + b, 0), avg = set.list.reduce((a, s) => a + TR.tourAverage(s.feet), 0), sg = avg - tot, daily = mode === 'daily';
     if (daily && S.lastDone !== set.key) { S.streak = S.lastDone === yesterday() ? S.streak + 1 : 1; S.lastDone = set.key; }
     if (daily && set.level === DAILY && S.sent !== set.key) { // rounds finished before ties were split have no distances: they rank last among equals
@@ -418,6 +419,76 @@
     sheet(`<h2>Round ${set.round}, ${name}</h2><div class="big"><div><b>${par(tot - PAR)}</b>${tot} putts</div>${set.round > 1 ? `<div><b>${par(all)}</b>after ${set.round} rounds</div>` : ''}<div><b>${ones}</b>one putt${ones === 1 ? '' : 's'}</div></div>
       <table class="sc"><tr>${set.list.map(s => `<th>${s.feet} ft</th>`).join('')}</tr><tr>${set.scores.map(s => `<td class="${s === 1 ? 'one' : ''}">${s}</td>`).join('')}</tr></table><p>${tourLine(t)}</p><div id="lb"></div><div class="acts"></div>`,
       [['Share my score', e => send(text, e.target), 1], ['Tournament', tourSheet], ['Menu', home]]); lbDraw($('lb'), tourKey(set.key));
+  }
+
+  /* ---------- career ---------- */
+  // Four tours, each a season of nine-green events against the same 19 computer players. The top UP in the season table move up a tour.
+  // off is the range of skill in the field (see rival in physics.js). Each event is [name, course], and a tour's last event counts double.
+  const UP = 5, FIELD = 19, POINTS = [100, 75, 60, 50, 44, 38, 33, 28, 24, 20, 17, 14, 12, 10, 8, 6, 4, 3, 2, 1];
+  const TOURS = [
+    { name: 'Club circuit', off: [0.9, 1.7], ev: [['Captain\'s Cup', 0], ['Loch Trophy', 1], ['Club Championship', 0]], who: 'Alf Tranter,Bev Codling,Colin Peascod,Dot Hanley,Ernie Wadlow,Fay Birtles,Gus Orrick,Hilda Croome,Ivor Plank,Joan Settle,Ken Dabney,Lil Purkis,Mo Farrant,Norm Tidy,Olive Brack,Pete Scoon,Queenie Holt,Reg Mabbutt,Sid Larder' },
+    { name: 'County tour', off: [0.55, 1.25], ev: [['Dunes Open', 5], ['Highland Masters', 1], ['Rainforest Cup', 3], ['County Final', 0]], who: 'Adam Selwick,Beth Corran,Craig Munday,Dawn Ashlock,Ed Farrow,Gemma Tolley,Harry Quill,Isla Penrice,Jake Rudd,Kerry Vance,Liam Stoker,Megan Frith,Neil Cardew,Pam Lister,Ross Hebden,Sue Marlott,Tom Wexley,Una Brody,Vic Sharman' },
+    { name: 'National tour', off: [0.25, 0.9], ev: [['Jungle Classic', 3], ['Desert Shootout', 5], ['Winter Open', 2], ['National Final', 4]], who: 'Alex Drummond,Bella Stroud,Callum Reeve,Dana Whitlock,Evan Kestrel,Freya Lindqvist,Glen Mackrow,Hana Okoro,Ian Brandreth,Jess Tolland,Kai Westerby,Lena Forsgren,Marco Bellandi,Nia Prosser,Owen Tarrant,Priya Sandhu,Rhys Colbourne,Sam Hartigan,Tess Aldous' },
+    { name: 'World tour', off: [-0.1, 0.6], ev: [['Glacier Open', 2], ['Volcano Masters', 4], ['Sahara Classic', 5], ['Amazon Invitational', 3], ['The True Roll Open', 1]], who: 'Anders Holmqvist,Bruno Castellar,Chloe Marchetti,Diego Arrieta,Elsa Nyborg,Finn Gallagher,Grace Oyelaran,Hiro Tanabe,Ines Valcourt,Jonas Reinholt,Kirsten Dahl,Luca Ferrante,Mila Petrovic,Nadia Haddad,Oscar Lundgren,Petra Novak,Ravi Menon,Sofia Almeida,Theo Vandermeer' }
+  ];
+  const nth = n => n + (n % 100 > 10 && n % 100 < 14 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+  const newSeason = (tour, season, c) => ({ tour, season, ev: 0, seed: Math.floor(Math.random() * 1e9), pts: Array(FIELD + 1).fill(0), res: [], rd: null, wins: 0, titles: 0, ...(c ? { wins: c.wins, titles: c.titles } : {}) });
+  const evSeed = (c, ev = c.ev) => (c.seed + ev * 15485863) >>> 0, evList = c => TR.nineSet(evSeed(c));
+  let field = null; // the computer players' scores in the event being played
+  function rivals(c) {
+    const id = evSeed(c), [a, b] = TOURS[c.tour].off; if (field && field.id === id) return field.s; const list = evList(c);
+    field = { id, s: TOURS[c.tour].who.split(',').map((_, i) => TR.rival(id + (i + 1) * 104729, list, a + (b - a) * i / (FIELD - 1))) }; return field.s;
+  }
+  // The board after n greens: player 0 is you. Level scores are split on countback: the better score over the later greens is ahead.
+  function careerBoard(c, mine, n) {
+    const rows = [mine, ...rivals(c)].map((s, i) => ({ i, name: i ? TOURS[c.tour].who.split(',')[i - 1] : 'You', s: s.slice(0, n), p: sum(s.slice(0, n)) - 2 * n }));
+    const back = (a, b) => { for (let k = 1; k < n; k++) { const d = sum(a.s.slice(k)) - sum(b.s.slice(k)); if (d) return d; } return a.i - b.i; };
+    return rows.sort((a, b) => a.p - b.p || back(a, b));
+  }
+  function standing(n) { // how you stand after n greens
+    const b = careerBoard(S.car, set.scores, n), me = b.find(x => !x.i), ahead = b.filter(x => x.p < me.p).length, tie = b.filter(x => x.p === me.p).length > 1, gap = me.p - b[0].p, next = b.find(x => x.i);
+    return `You are ${par(me.p)}, ${ahead ? `${tie ? 'joint ' : ''}${nth(ahead + 1)}, ${gap} behind` : tie ? 'in a tie for the lead' : `leading by ${next.p - me.p}`}.`;
+  }
+  const careerPts = c => c.pts.map((p, i) => ({ i, p, name: i ? TOURS[c.tour].who.split(',')[i - 1] : 'You' })).sort((a, b) => b.p - a.p || a.i - b.i);
+  const over = c => c.ev >= TOURS[c.tour].ev.length;
+  function settleEvent(c) { // once your round is done: hand out the points and move on to the next event
+    if (!c.rd || c.rd.done < 9) return; const b = careerBoard(c, c.rd.scores, 9), k = c.ev === TOURS[c.tour].ev.length - 1 ? 2 : 1, pos = b.findIndex(x => !x.i) + 1;
+    b.forEach((x, i) => { c.pts[x.i] += POINTS[i] * k; }); if (pos === 1) c.wins++;
+    c.res.push({ pos, p: b[pos - 1].p }); c.last = { ev: c.ev, pos, pts: POINTS[pos - 1] * k, scores: c.rd.scores.slice(), ft: evList(c).map(s => s.feet), top: b.map(x => [x.i, x.name, x.p]) };
+    c.ev++; c.rd = null; if (over(c)) { c.end = careerPts(c).findIndex(x => !x.i) + 1; if (c.end === 1 && c.tour === TOURS.length - 1) c.titles++; } save();
+  }
+  function ranks(rows, head) { // the first eight, then you if you are lower down
+    const at = rows.findIndex(x => x.me), line = (x, i) => `<tr class="${x.me ? 'me' : ''}"><td>${i + 1}</td><td>${esc(x.name)}</td><td><b>${x.v}</b></td></tr>`;
+    return `<table class="lb car"><tr><th></th><th>Player</th><th>${head}</th></tr>${rows.slice(0, 8).map(line).join('')}${at > 7 ? line(rows[at], at) : ''}</table>`;
+  }
+  const seasonTable = c => ranks(careerPts(c).map(x => ({ me: !x.i, name: x.name, v: x.p })), 'Points');
+  function careerSheet() {
+    if (mode !== 'menu') home(); if (!S.car) { careerStart(); return; } const c = S.car, T = TOURS[c.tour]; settleEvent(c); if (over(c)) { seasonEnd(); return; }
+    const [name, course] = T.ev[c.ev], rd = c.rd, last = c.ev === T.ev.length - 1, top = c.tour === TOURS.length - 1;
+    sheet(`<div class="gh"><h2>${T.name}</h2><span>Season ${c.season}</span></div><div class="tc"><img src="courses/${course}.jpg" alt="" width="300" height="170"><p><b>${name}</b>${TR.COURSES[course].name}. ${TR.COURSES[course].note}${last ? ' Double points.' : ''}</p></div>
+      <button id="carGo" class="go">${rd ? `Carry on, hole ${tourAt(rd)}` : `Play the ${name.replace(/^The /, '')}`}</button>
+      <div class="rds ev">${T.ev.map((e, i) => `<div class="${i < c.ev ? 'done' : i === c.ev ? 'now' : ''}"><span>${i < c.ev ? par(c.res[i].p) : 'Event ' + (i + 1)}</span><b>${i < c.ev ? nth(c.res[i].pos) : i === c.ev ? 'Next' : '&nbsp;'}</b></div>`).join('')}</div>
+      <p>${top ? 'Top the table to be world champion.' : `Finish the season in the top ${UP} to reach the ${TOURS[c.tour + 1].name}.`}${c.wins ? ` ${c.wins} career win${c.wins === 1 ? '' : 's'}${c.titles ? `, world champion ${c.titles === 1 ? 'once' : c.titles + ' times'}` : ''}.` : ''}</p>${c.ev ? seasonTable(c) : ''}<div class="acts"></div>`, [['Close', closeSheet]]);
+    $('carGo').onclick = startEvent;
+  }
+  function careerStart() {
+    sheet(`<h2>Career</h2><p>Start on the Club circuit and putt your way up to the World tour. You play a season of events against 19 computer players, nine greens at a time.</p><div class="ladder">${TOURS.map((t, i) => `<div class="${i ? '' : 'now'}"><b>${t.name}</b><span>${t.ev.length} events</span></div>`).reverse().join('')}</div><p>The better you finish, the more points you get. End the season in the top ${UP} and you move up. If not, you go again on the same tour.</p><p>You play on ${LEVELS[S.level].name}. You can change that on the menu between events.</p><div class="acts"></div>`,
+      [['Start my career', () => { S.car = newSeason(0, 1); save(); careerSheet(); }, 1], ['Close', closeSheet]]);
+  }
+  function startEvent() {
+    const c = S.car; closeSheet(); mode = 'career'; const [name, course] = TOURS[c.tour].ev[c.ev];
+    set = { level: S.level, name, course, near: [], list: evList(c), i: 0, n: 0, scores: [], cur: null }; if (c.rd) resume(c.rd); playHole();
+  }
+  function careerCard() {
+    const c = S.car; settleEvent(c); const T = TOURS[c.tour], l = c.last, p = l.top.find(x => !x[0])[2], name = T.ev[l.ev][0], won = l.pos === 1;
+    sheet(`<h2>${won ? `You won the ${name.replace(/^The /, '')}!` : name}</h2><div class="big"><div><b>${nth(l.pos)}</b>of ${FIELD + 1}</div><div><b>${par(p)}</b>${sum(l.scores)} putts</div><div><b>${l.pts}</b>points</div></div>
+      <table class="sc"><tr>${l.ft.map(f => `<th>${f} ft</th>`).join('')}</tr><tr>${l.scores.map(s => `<td class="${s === 1 ? 'one' : ''}">${s}</td>`).join('')}</tr></table>${ranks(l.top.map(x => ({ me: !x[0], name: x[1], v: par(x[2]) })), 'Score')}<p class="small">Level scores go to the better finish over the last greens.</p><div class="acts"></div>`,
+      [[over(c) ? 'End of season' : 'Season table', careerSheet, 1], ['Share', e => send(`True Roll career, ${T.name}: ${won ? 'won' : nth(l.pos) + ' in'} the ${name.replace(/^The /, '')} on ${par(p)}\n${l.scores.join(' ')}`, e.target)], ['Menu', home]]);
+  }
+  function seasonEnd() {
+    const c = S.car, T = TOURS[c.tour], top = c.tour === TOURS.length - 1, up = !top && c.end <= UP, champ = c.end === 1;
+    sheet(`<h2>${champ ? top ? 'World champion!' : `${T.name} champion!` : up ? 'You are going up!' : 'End of season'}</h2><p>You finished ${nth(c.end)} on the ${T.name}.${up ? ` Next stop: the ${TOURS[c.tour + 1].name}.` : top ? champ ? ' There is nobody left to beat. Can you do it again?' : ' Top the table next season to be world champion.' : ` The top ${UP} go up, so you go again next season.`}</p>${seasonTable(c)}<div class="acts"></div>`,
+      [[up ? `Join the ${TOURS[c.tour + 1].name}` : 'Start the next season', () => { S.car = newSeason(c.tour + (up ? 1 : 0), c.season + 1, c); save(); careerSheet(); }, 1], ['Menu', home]]);
   }
 
   /* ---------- the leaderboard for Today's five and the tournament (only in the app, which has a server to ask) ---------- */
@@ -533,13 +604,14 @@
     $('dailySub').textContent = d ? (d.done >= 5 ? `Done in ${tot}, ${dl}. Back tomorrow` : `Carry on, hole ${Math.min(5, (d.done > d.i ? d.done : d.i) + 1)}, ${dl}`) : 'Same for everyone, on Normal';
     const w = weekend(), t = tourOf(w.key), n = tourNext(t), c = k => TR.COURSES[TR.tourCourse(k)].name;
     $('tourSub').textContent = !w.open ? `From Friday: ${c(w.next)}` : !n ? `Finished on ${par(tourSum(t))}` : n > w.open ? `${par(tourSum(t))}. Round ${n} on ${DAYS[n - 1]}` : t.r[n - 1] ? `Round ${n}, hole ${tourAt(t.r[n - 1])}` : `Round ${n} open, ${c(w.key)}`;
+    const k = S.car; if (k) settleEvent(k); $('carSub').textContent = !k ? 'Start on the Club circuit' : over(k) ? `${TOURS[k.tour].name}, season over` : k.rd ? `${TOURS[k.tour].ev[k.ev][0]}, hole ${tourAt(k.rd)}` : `Next: ${TOURS[k.tour].ev[k.ev][0]}`;
     $('nineSub').textContent = S.nine && S.nine.done < 9 ? `Carry on, hole ${Math.min(9, (S.nine.done > S.nine.i ? S.nine.done : S.nine.i) + 1)}, ${(LEVELS[S.nine.level] || LEVELS.normal).name}` : 'Six courses to pick from';
     $('bowlSub').textContent = S.bowl ? `Carry on, frame ${TR.bowlScore(S.bowl.rolls).findIndex(f => !f.over) + 1}, ${LEVELS[S.bowl.level].name}` : S.bowls[S.level] != null ? `Your ${level().name} best: ${S.bowls[S.level]}` : 'Five frames, ten pins';
     $('trickSub').textContent = `${stars} of ${TR.TRICKS.length * 3} stars`; $('strokeOpt').textContent = S.stroke === 'true' ? 'Stroke: back and through' : 'Stroke: pull and release'; $('soundOpt').textContent = S.sound ? 'Sound on' : 'Sound off';
     $('stats').textContent = S.st.holes ? `${Math.round(S.st.one / S.st.holes * 100)}% one putts${S.streak ? `, ${S.streak} day streak` : ''}` : 'Stats and tips';
   }
   const first = f => () => { wake(); if (!S.seen) { S.seen = 1; save(); help(f); } else f(); };
-  $('dailyBtn').onclick = first(startDaily); $('tourBtn').onclick = first(tourSheet); $('statBtn').onclick = () => statsSheet(); $('nineBtn').onclick = first(nineSheet); $('trickBtn').onclick = first(trickSheet); $('pracBtn').onclick = first(pracSheet); $('bowlBtn').onclick = first(() => startBowl(false));
+  $('dailyBtn').onclick = first(startDaily); $('tourBtn').onclick = first(tourSheet); $('carBtn').onclick = first(careerSheet); $('statBtn').onclick = () => statsSheet(); $('nineBtn').onclick = first(nineSheet); $('trickBtn').onclick = first(trickSheet); $('pracBtn').onclick = first(pracSheet); $('bowlBtn').onclick = first(() => startBowl(false));
   $('levels').onclick = e => { const l = e.target.dataset.l; if (l) { S.level = l; save(); menu(); } };
   $('strokeOpt').onclick = () => { S.stroke = S.stroke === 'true' ? 'simple' : 'true'; save(); menu(); }; $('soundOpt').onclick = () => { S.sound = S.sound ? 0 : 1; save(); wake(); menu(); };
   // The ? button opens the guide at the step you are on.
