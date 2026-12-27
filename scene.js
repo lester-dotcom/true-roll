@@ -158,10 +158,12 @@ const SCENE = (() => {
 
   /* ---------- ball, cup, flag, putter ---------- */
   const bc = document.createElement('canvas'); bc.width = 256; bc.height = 128;
-  { const x = bc.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, 256, 128); x.fillStyle = '#e2e5e8';
+  function paint([base, dots, band, mark]) { const x = bc.getContext('2d'); x.fillStyle = base; x.fillRect(0, 0, 256, 128); x.fillStyle = dots;
     for (let j = 0; j < 11; j++) for (let i = 0; i < 22; i++) { x.beginPath(); x.arc(i * 11.64 + (j % 2) * 5.8, j * 12 + 5, 3.1, 0, 7); x.fill(); }
-    x.fillStyle = '#c8202b'; x.fillRect(0, 60, 256, 8); x.fillStyle = '#12331f'; x.fillRect(36, 40, 16, 12); x.fillRect(166, 76, 16, 12); }
+    x.fillStyle = band; x.fillRect(0, 60, 256, 8); x.fillStyle = mark; x.fillRect(36, 40, 16, 12); x.fillRect(166, 76, 16, 12); }
+  paint(['#fff', '#e2e5e8', '#c8202b', '#12331f']);
   const ballM = new T.Mesh(new T.SphereGeometry(TR.BALL_R, 28, 20), new T.MeshLambertMaterial({ map: new T.CanvasTexture(bc), emissive: 0x6c7072 })); scene.add(ballM);
+  const ghostM = new T.Mesh(ballM.geometry, new T.MeshLambertMaterial({ color: 0xb58cff, emissive: 0x6a45b8, transparent: true, opacity: 0.72 })); ghostM.visible = false; scene.add(ghostM); // a friend's ball in head to head
   const cup = new T.Group(), D = 0.1 * 1.0;
   const cyl = (top, bot, c) => { const m = new T.Mesh(new T.CylinderGeometry(TR.HOLE_R, TR.HOLE_R, top - bot, 40, 1, true), new T.MeshBasicMaterial({ color: c, side: T.BackSide })); m.position.y = (top + bot) / 2; return m; };
   const floor = new T.Mesh(new T.CircleGeometry(TR.HOLE_R, 32), new T.MeshBasicMaterial({ color: 0x20261f })); floor.rotation.x = -Math.PI / 2; floor.position.y = -D - 0.01;
@@ -171,8 +173,10 @@ const SCENE = (() => {
   cloth.position.y = 1.9; flag.add(pole, cloth); scene.add(flag);
   const cp = cloth.geometry.attributes.position, cp0 = Array.from(cp.array);
   const putter = new T.Group(), steel = new T.MeshPhongMaterial({ color: 0x9aa4aa, shininess: 80, specular: 0xffffff }), head = steel.clone();
+  const wings = [];
   { const box = (w, h, d, m, x, y, z) => { const b = new T.Mesh(new T.BoxGeometry(w, h, d), m); b.position.set(x, y, z); putter.add(b); return b; };
     box(0.118, 0.026, 0.012, head, 0, 0.017, 0); box(0.118, 0.012, 0.03, head, 0, 0.01, -0.02); box(0.004, 0.0126, 0.03, new T.MeshBasicMaterial({ color: 0xffffff }), 0, 0.0105, -0.02);
+    wings.push(box(0.022, 0.016, 0.075, head, -0.048, 0.011, -0.05), box(0.022, 0.016, 0.075, head, 0.048, 0.011, -0.05), box(0.118, 0.014, 0.014, head, 0, 0.011, -0.088)); // only on a mallet
     const sh = new T.Mesh(new T.CylinderGeometry(0.0055, 0.0045, 0.86, 8), steel); sh.position.set(0.19, 0.44, -0.012); sh.rotation.z = -0.35; putter.add(sh);
     const gp = new T.Mesh(new T.CylinderGeometry(0.014, 0.011, 0.26, 8), new T.MeshLambertMaterial({ color: 0x1c2024 })); gp.position.set(0.355, 0.9, -0.012); gp.rotation.z = -0.35; putter.add(gp); }
   const halo = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: { col: { value: new T.Color() }, a: { value: 0 } },
@@ -197,7 +201,7 @@ const SCENE = (() => {
     };
     return m;
   }
-  const aimR = ribbon(0xffffff, 0.95), traceR = ribbon(0xffffff, 0.8), idealR = ribbon(0xffd23e, 0.95), lastR = ribbon(0xcfe9ff, 0.5), potR = ribbon(0xff5a4a, 0.95), slopeR = ribbon(0xffd23e, 1);
+  const aimR = ribbon(0xffffff, 0.95), traceR = ribbon(0xffffff, 0.8), idealR = ribbon(0xffd23e, 0.95), lastR = ribbon(0xcfe9ff, 0.5), potR = ribbon(0xff5a4a, 0.95), slopeR = ribbon(0xffd23e, 1), ghostR = ribbon(0xb58cff, 0.75);
 
   /* ---------- beads that run downhill along the grid ---------- */
   const NB = 1500, bg = new T.BufferGeometry(), bpA = new Float32Array(NB * 3); bg.setAttribute('position', new T.BufferAttribute(bpA, 3));
@@ -331,14 +335,17 @@ const SCENE = (() => {
     }
     geo.attributes.position.needsUpdate = geo.attributes.sl.needsUpdate = true;
     const hy = gh(g.hole.x, g.hole.z); cup.position.set(g.hole.x, hy, g.hole.z); flag.position.set(g.hole.x, hy, g.hole.z);
-    plant(g); buildProps(g); setGrid(false); aimR.visible = traceR.visible = idealR.visible = slopeR.visible = lastR.visible = false; feet(null);
+    plant(g); buildProps(g); setGrid(false); aimR.visible = traceR.visible = idealR.visible = slopeR.visible = lastR.visible = false; ghost(null); feet(null);
   }
 
   /* ---------- moving things ---------- */
   const qd = new T.Quaternion(), ax = new T.Vector3();
+  function sit(m, b) { // put a ball where it is: on the grass, in the air, in water or in the hole
+    const y = top(b.x, b.z); m.position.set(b.x, b.wet ? y - TR.BALL_R * 0.35 : b.st === 'air' ? gh(b.x, b.z) + b.y + TR.height(green, green.hole.x, green.hole.z) - TR.height(green, b.x, b.z) : b.st === 'cup' || b.st === 'in' ? cup.position.y + b.y : y + TR.BALL_R, b.z);
+  }
+  function ghost(b) { ghostM.visible = !!b; if (b) sit(ghostM, b); else ghostR.visible = false; }
   function placeBall(b, dt) {
-    const y = top(b.x, b.z); ballM.position.set(b.x, b.wet ? y - TR.BALL_R * 0.35 : b.st === 'air' ? gh(b.x, b.z) + b.y + TR.height(green, green.hole.x, green.hole.z) - TR.height(green, b.x, b.z) : b.st === 'cup' || b.st === 'in' ? cup.position.y + b.y : y + TR.BALL_R, b.z);
-    const w = Math.hypot(b.wx, b.wz); if (w > 1e-4 && dt) { ax.set(b.wz / w, 0, -b.wx / w); qd.setFromAxisAngle(ax, w * dt / TR.BALL_R); ballM.quaternion.premultiply(qd); }
+    sit(ballM, b); const w = Math.hypot(b.wx, b.wz); if (w > 1e-4 && dt) { ax.set(b.wz / w, 0, -b.wx / w); qd.setFromAxisAngle(ax, w * dt / TR.BALL_R); ballM.quaternion.premultiply(qd); }
     U.ball.value.set(b.x, b.z, b.y < TR.BALL_R * 0.5 ? 0 : 1);
   }
   function lineBall(a) { ballM.quaternion.setFromEuler(new T.Euler(-0.5, a, 0, 'YXZ')).multiply(new T.Quaternion().setFromEuler(new T.Euler(0, 0, Math.PI / 2))); }
@@ -348,10 +355,18 @@ const SCENE = (() => {
     putter.visible = show; if (!show) return; const d = back + TR.BALL_R + 0.008, x = b.x - Math.sin(a) * d, z = b.z - Math.cos(a) * d;
     putter.position.set(x, gh(x, z) + 0.004 + back * back * 0.12, z); putter.rotation.set(0, a, 0);
   }
+  // Looks only: none of these change how the ball rolls. trail 'rainbow' cycles through the colours.
+  let metal = 0x9aa4aa, rainbow = false;
+  function look({ ball, putter: p, trail }) {
+    paint(ball); ballM.material.map.needsUpdate = true; ballM.material.emissive.set(ball[0]).multiplyScalar(0.42);
+    for (const m of [steel, head]) { if (p[0] === 0x9aa4aa) m.specular.set(0xffffff); else m.specular.set(p[0]).multiplyScalar(0.8); }
+    metal = p[0]; steel.color.set(p[0]); if (!cueCol) head.color.set(p[0]); for (const w of wings) w.visible = !!p[1];
+    rainbow = trail === 'rainbow'; if (!rainbow) traceR.material.uniforms.c.value.copy(col(trail));
+  }
   let cueCol = null, flash = 0; // flash: 1 as the colour changes, fading to 0
   function cue(c = null) { // a colour for the putter head, or none for plain steel
     if (c === cueCol) return; flash = c ? 1 : 0; cueCol = c;
-    head.color.set(c || 0x9aa4aa); head.emissive.set(c || 0); if (c) halo.material.uniforms.col.value.set(c);
+    head.color.set(c || metal); head.emissive.set(c || 0); if (c) halo.material.uniforms.col.value.set(c);
   }
   function feet(f) {
     U.feet.value.set(f ? f.x : 0, f ? f.z : 0, f ? 1 : 0); slopeR.visible = false; if (!f || f.pc < 0.25) return;
@@ -379,8 +394,9 @@ const SCENE = (() => {
       const k = t; for (let i = 0; i < segs.length; i++) { const s = segs[i]; let f = (s[4] * k + i * 0.37) % 1; if (f < 0) f += 1; if (Math.abs(s[4]) < 0.03) f = 0.5; f = (f - 0.5) * 0.6; const x = s[0] + s[2] * f, z = s[1] + s[3] * f; bpA[i * 3] = x; bpA[i * 3 + 1] = gh(x, z) + 0.012; bpA[i * 3 + 2] = z; } bg.attributes.position.needsUpdate = true;
     }
     flash = Math.max(0, flash - dt * 2.5); head.emissiveIntensity = 0.55 + flash; halo.visible = !!cueCol; halo.material.uniforms.a.value = 0.5 + flash; { const w = still ? 0 : flash * 0.45; halo.scale.set(0.34 + w, 1, 0.24 + w); }
+    if (rainbow && traceR.visible) traceR.material.uniforms.c.value.setHSL(t * 0.25 % 1, 0.9, 0.62);
     if (!still) poolT.offset.x = t * 0.03 % 1; ripple = Math.min(1, ripple + dt * 1.3); ring.visible = ripple < 1; ring.scale.setScalar(0.03 + ripple * 0.22); ring.material.opacity = 1 - ripple;
     R.render(scene, cam);
   }
-  return { cam, load, render, placeBall, lineBall, pin, setPutter, cue, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, potR, setTable, drawTable, splash, size: () => [W, H] };
+  return { cam, load, render, placeBall, lineBall, pin, setPutter, cue, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, potR, ghostR, ghost, look, setTable, drawTable, splash, size: () => [W, H] };
 })();

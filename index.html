@@ -17,6 +17,7 @@
 <body>
 <canvas id="view" aria-label="The putting green"></canvas>
 
+<div id="vig" aria-hidden="true"></div>
 <div id="hud" hidden>
   <div class="top">
     <button id="homeBtn" class="sq" aria-label="Back to menu"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
@@ -44,13 +45,18 @@
     <div class="chips lv" id="levels" role="radiogroup" aria-label="Difficulty"><button role="radio" data-l="easy">Easy</button><button role="radio" data-l="normal">Normal</button><button role="radio" data-l="pro">Pro</button></div>
     <p class="sub" id="lvNote"></p>
     <button id="dailyBtn" class="row red"><b>Today's five</b><span id="dailySub"></span></button>
-    <button id="tourBtn" class="row"><b>Tournament</b><span id="tourSub"></span></button>
-    <button id="carBtn" class="row"><b>Career</b><span id="carSub"></span></button>
-    <button id="nineBtn" class="row"><b>Play nine</b><span id="nineSub"></span></button>
-    <button id="trickBtn" class="row"><b>Trick shots</b><span id="trickSub"></span></button>
-    <button id="bowlBtn" class="row"><b>Bowling</b><span id="bowlSub"></span></button>
-    <button id="pracBtn" class="row"><b>Practice green</b><span>Pick a length</span></button>
-    <button id="statBtn" class="row"><b>Your putting</b><span id="stats"></span></button>
+    <div class="modes">
+      <button id="tourBtn"><b>Tournament</b><span id="tourSub"></span></button>
+      <button id="duelBtn"><b>Head to head</b><span id="duelSub"></span></button>
+      <button id="carBtn"><b>Career</b><span id="carSub"></span></button>
+      <button id="pressBtn"><b>Pressure putts</b><span id="pressSub"></span></button>
+      <button id="nineBtn"><b>Play nine</b><span id="nineSub"></span></button>
+      <button id="trickBtn"><b>Trick shots</b><span id="trickSub"></span></button>
+      <button id="bowlBtn"><b>Bowling</b><span id="bowlSub"></span></button>
+      <button id="pracBtn"><b>Practice green</b><span>Pick a length</span></button>
+      <button id="statBtn"><b>Your putting</b><span id="stats"></span></button>
+      <button id="lockBtn"><b>Locker</b><span id="lockSub"></span></button>
+    </div>
     <div class="opts">
       <button id="strokeOpt"></button><button id="soundOpt"></button><button id="howOpt">How to play</button><button id="boardBtn" hidden>Leaderboard</button><button id="shareApp">Share the game</button><button id="installApp">Add to phone</button>
     </div>
