@@ -52,19 +52,36 @@ const TR = (() => {
     return q < 0.8 ? 1.3 : 3.6;
   }
 
+  /* ---------- ramps and water, for the trick shots ---------- */
+  // A strip is a rectangle on the green. x, z is the middle of its near edge, a the way it points, l its length and w its width.
+  function onStrip(s, x, z) { // [distance along, distance across], or null off it
+    const sa = Math.sin(s.a), ca = Math.cos(s.a), u = (x - s.x) * sa + (z - s.z) * ca, v = (x - s.x) * ca - (z - s.z) * sa;
+    return u >= 0 && u <= s.l && Math.abs(v) <= s.w / 2 ? [u, v] : null;
+  }
+  // A ramp curves up from nothing, so the ball rolls on smoothly, then runs straight to a sharp lip h high.
+  const CURVE = 0.35;
+  function rampAt(q, x, z) { // [height, slope along the ramp], or null off it
+    const p = onStrip(q, x, z); if (!p) return null;
+    const t = p[0] / q.l, k = q.h / (1 - CURVE / 2); return t < CURVE ? [k * t * t / (2 * CURVE), k * t / CURVE / q.l] : [k * (t - CURVE / 2), k / q.l];
+  }
+  function surface(g, x, z) { let h = height(g, x, z); if (g.ramps) for (const q of g.ramps) { const p = rampAt(q, x, z); if (p) h += p[0]; } return h; }
+  const inWater = (g, x, z) => g.water.some(q => onStrip(q, x, z)) && !g.planks.some(q => onStrip(q, x, z));
+
   /* ---------- the ball ---------- */
   // v is the ball's velocity and w the velocity of its roll. They differ while it skids off the putter.
   function newBall(x, z) { return { x, z, y: BALL_R, vx: 0, vz: 0, vy: 0, wx: 0, wz: 0, st: 'stop', t: 0, lip: 0, hit: 0, settle: 0 }; }
   function strike(b, ang, v0) {
     b.vx = Math.sin(ang) * v0; b.vz = Math.cos(ang) * v0; b.vy = 0;
-    b.wx = b.vx * START_ROLL; b.wz = b.vz * START_ROLL; b.st = 'roll'; b.t = 0; b.lip = 0; b.hit = 0; b.settle = 0;
+    b.wx = b.vx * START_ROLL; b.wz = b.vz * START_ROLL; b.st = 'roll'; b.t = 0; b.lip = 0; b.hit = 0; b.settle = 0; b.ramp = null; b.wet = false;
   }
   const tmp = [0, 0];
   function step(b, g, dt, noHole) {
     if (b.st === 'stop' || b.st === 'in') return;
     b.t += dt;
     if (b.st === 'cup') { const n = 4; for (let i = 0; i < n && b.st === 'cup'; i++) cupStep(b, g, dt / n); return; }
+    if (b.st === 'air') { airStep(b, g, dt, noHole); return; }
     grad(g, b.x, b.z, tmp);
+    const x0 = b.x, z0 = b.z, on = b.ramp && rampAt(b.ramp, x0, z0); if (on) { tmp[0] += on[1] * Math.sin(b.ramp.a); tmp[1] += on[1] * Math.cos(b.ramp.a); }
     const gx = tmp[0], gz = tmp[1], dec = decelAt(g, b.x, b.z);
     const sx = b.vx - b.wx, sz = b.vz - b.wz, slip = Math.hypot(sx, sz);
     let sp = Math.hypot(b.vx, b.vz);
@@ -85,13 +102,44 @@ const TR = (() => {
       b.wx = b.vx; b.wz = b.vz;
     }
     b.x += b.vx * dt; b.z += b.vz * dt;
+    if (g.ramps && meetRamp(b, g, x0, z0, on, gx, gz)) return;
+    if (g.water && inWater(g, b.x, b.z)) { sink(b); return; }
     if (g.walls.length) hitWalls(b, g);
     if (!noHole && Math.hypot(b.x - g.hole.x, b.z - g.hole.z) < HOLE_R) { b.st = 'cup'; b.y = BALL_R; b.vy = 0; }
     if (b.t > 40) b.st = 'stop';
   }
+  function sink(b) { b.st = 'stop'; b.wet = true; b.y = BALL_R; b.vx = b.vz = b.vy = b.wx = b.wz = 0; }
+  // Rolling on to a ramp, off its lip or sides, or into its flank. True when the ball has taken off.
+  function meetRamp(b, g, x0, z0, on, gx, gz) {
+    if (on) {
+      if (rampAt(b.ramp, b.x, b.z)) return false;
+      b.ramp = null; if (on[0] < 0.004) return false;
+      b.st = 'air'; b.vy = b.vx * gx + b.vz * gz; b.y = height(g, x0, z0) + on[0] - height(g, g.hole.x, g.hole.z) + BALL_R; return true; // from here y is above the hole's level, as it is in the cup
+    }
+    for (const q of g.ramps) {
+      const p = rampAt(q, b.x, b.z); if (!p) continue;
+      if (p[0] < 0.012) { b.ramp = q; return false; }
+      const sa = Math.sin(q.a), ca = Math.cos(q.a), end = (x0 - q.x) * sa + (z0 - q.z) * ca > q.l, nx = end ? sa : ca, nz = end ? ca : -sa, vn = b.vx * nx + b.vz * nz; // the back or a side
+      b.x = x0; b.z = z0; b.vx -= 1.4 * vn * nx; b.vz -= 1.4 * vn * nz; b.wx = b.vx; b.wz = b.vz; b.hit = Math.max(b.hit, Math.abs(vn));
+    }
+    return false;
+  }
+  function airStep(b, g, dt, noHole) {
+    b.vy -= G * dt; b.x += b.vx * dt; b.z += b.vz * dt; b.y += b.vy * dt;
+    const base = height(g, g.hole.x, g.hole.z), up = b.y - BALL_R + base - height(g, b.x, b.z);
+    if (g.walls.length) hitWalls(b, g, up);
+    if (!noHole && b.y <= BALL_R && Math.hypot(b.x - g.hole.x, b.z - g.hole.z) < HOLE_R) { b.st = 'cup'; return; }
+    const floor = surface(g, b.x, b.z) - base + BALL_R; if (b.y > floor) return;
+    if (g.water && inWater(g, b.x, b.z)) { sink(b); return; }
+    grad(g, b.x, b.z, tmp); const vn = b.vy - b.vx * tmp[0] - b.vz * tmp[1]; b.y = floor; b.hit = Math.max(b.hit, -vn * 0.5);
+    if (vn < -0.3) { b.vy = b.vx * tmp[0] + b.vz * tmp[1] - 0.3 * vn; b.vx *= 0.96; b.vz *= 0.96; } // grass takes most of the bounce
+    else { b.st = 'roll'; b.y = BALL_R; b.vy = 0; b.ramp = (g.ramps || []).find(q => rampAt(q, b.x, b.z)) || null; }
+    b.wx = b.vx; b.wz = b.vz;
+  }
   // Pegs, mugs and boards are thick line segments. The ball leaves them already rolling: if it kept its old spin it would skid and curl away on a flat green.
-  function hitWalls(b, g) {
+  function hitWalls(b, g, up = 0) { // up: how far the ball is off the ground
     for (const w of g.walls) {
+      if (up > (w.h ?? 0.14)) continue;
       const dx = w.x2 - w.x1, dz = w.z2 - w.z1, l2 = dx * dx + dz * dz;
       const k = l2 ? clamp(((b.x - w.x1) * dx + (b.z - w.z1) * dz) / l2, 0, 1) : 0;
       let nx = b.x - (w.x1 + k * dx), nz = b.z - (w.z1 + k * dz); const d = Math.hypot(nx, nz), m = w.r + BALL_R;
@@ -140,7 +188,7 @@ const TR = (() => {
     for (let row = 0; row < 4; row++) for (let i = 0; i <= row; i++) { const a = row * PIN.gap * 0.866, b = (i - row / 2) * PIN.gap; out.push(newPin(h.x + fx * a - fz * b, h.z + fz * a + fx * b, n++)); }
     return out;
   }
-  function newTable(g, pins) { return { balls: (g.balls || []).map(o => Object.assign(newBall(o.x, o.z), { c: o.c, want: !!o.want })), pins: pins || [], click: 0, clack: 0 }; }
+  function newTable(g, pins) { return { balls: (g.balls || []).map(o => Object.assign(newBall(o.x, o.z), { c: o.c, want: !!o.want })), pins: pins || (g.spare ? rack(g).filter(p => g.spare.includes(p.n)) : []), click: 0, clack: 0 }; }
   // Two balls: find the moment they touched within this step, so the line of centres is right however fast they were going.
   function hitBalls(a, b, dt, T) {
     if (a.st === 'cup' || a.st === 'in' || b.st === 'cup' || b.st === 'in') return;
@@ -198,7 +246,8 @@ const TR = (() => {
     if (still(b)) return true; if (!T.pins.length) return false;
     const h = g.hole, t = g.tee, l = Math.hypot(h.x - t.x, h.z - t.z); return ((b.x - h.x) * (h.x - t.x) + (b.z - h.z) * (h.z - t.z)) / l > 0.75; // past the pins and not coming back
   }
-  const potted = (b, T) => T.balls.some(o => o.want && o.st === 'in') && b.st !== 'in'; // the red is down and the white is not
+  const potted = (b, T) => T.balls.every(o => !o.want || o.st === 'in') && b.st !== 'in'; // every red is down and the white is not
+  const cleared = T => T.pins.every(p => p.st !== 'up');
   // Ten pin scoring over any number of frames. The last frame earns extra balls for a strike or a spare.
   function bowlScore(rolls, frames = 5) {
     const out = []; let i = 0, sum = 0;
@@ -230,10 +279,10 @@ const TR = (() => {
   function run(g, x, z, ang, v0, o = {}) {
     const b = newBall(x, z), dt = o.dt || 1 / 240, path = o.path ? [[x, z]] : null; strike(b, ang, v0);
     let n = 0;
-    if (g.balls) { // a shot at other balls: holed means the red dropped and the white stayed up
+    if (g.balls || g.spare) { // a shot at other balls or pins: holed means the reds dropped and the white stayed up, or the pins all went over
       const T = newTable(g), ps = T.balls.map(q => [[q.x, q.z]]);
       while (!settled(b, T, g)) { stepAll(b, T, g, dt); if (path && ++n % 6 === 0) { if (!still(b)) path.push([b.x, b.z]); T.balls.forEach((q, i) => { if (!still(q)) ps[i].push([q.x, q.z]); }); } }
-      b.path = path; b.holed = potted(b, T); b.red = ps[T.balls.findIndex(q => q.want)]; return b;
+      b.path = path; b.holed = g.spare ? cleared(T) : potted(b, T); b.red = ps[T.balls.findIndex(q => q.want)]; return b;
     }
     while (b.st !== 'stop' && b.st !== 'in') { step(b, g, dt, o.noHole); if (path && ++n % 6 === 0) path.push([b.x, b.z]); }
     if (path) path.push([b.x, b.z]);
@@ -336,8 +385,14 @@ const TR = (() => {
 
   /* ---------- trick shots ---------- */
   const peg = (x, z, r = 0.005, kind = 'tee') => ({ x1: x, z1: z, x2: x, z2: z, r, e: 0.4, kind });
-  const board = (x1, z1, x2, z2) => ({ x1, z1, x2, z2, r: 0.05, e: 0.6, kind: 'board' });
+  const board = (x1, z1, x2, z2, e = 0.6) => ({ x1, z1, x2, z2, r: 0.05, e, kind: 'board' });
   const red = (x, z) => ({ x, z, c: 0xd4212c, want: true });
+  const strip = (x, z, l, w, a = 0) => ({ x, z, l, w, a }), ramp = (x, z, l, h, w = 0.34, a = 0) => ({ x, z, l, h, w, a });
+  // Water runs across the line: z0 to z1, much wider than the green. A log is a board low enough to jump.
+  const stream = (z0, z1) => strip(0, z0, z1 - z0, 60), log = (x1, z1, x2, z2) => ({ x1, z1, x2, z2, r: 0.035, e: 0.4, h: 0.055, kind: 'board' });
+  const lane = (D, o) => ({ stimp: 10, hole: { x: 0, z: D / 2 }, tee: { x: 0, z: -D / 2 }, noHole: true, ...o });
+  // Saved stars go by position in this list, so new shots go on the end. kind is the category each is shown in.
+  const TRICK_KINDS = [['gates', 'Gates', 'Thread the ball through the gaps.'], ['slopes', 'Big slopes', 'Miles of break. Trust it.'], ['bounce', 'Rebounds', 'Use the boards.'], ['snooker', 'Snooker', 'Knock the red in. Your ball stays out.'], ['spares', 'Bowling spares', 'One ball. Clear every pin.'], ['ramps', 'Ramps', 'Take off, clear the trouble, then hole it.']];
   const TRICKS = [ // with balls, the red has to drop and the white has to stay up
     { name: 'The tee gate', tip: 'A gate not much wider than the ball. Start it on line.', x: 0, z: -1.5, gates: [[0.45, 0.075]], g: { tilt: [0.012, 0], hole: { x: 0, z: 1.5 }, look: 1 } },
     { name: 'The big swinger', tip: 'The whole green leans one way. Aim miles wide and let it come back.', x: 0, z: -2.6, g: { tilt: [-0.045, 0.004], stimp: 11, hole: { x: 0, z: 2.6 }, look: 2 } },
@@ -352,11 +407,39 @@ const TR = (() => {
     { name: 'The straight pot', tip: 'Knock the red in, and keep your own ball out of the hole.', x: 0.2, z: -0.75, balls: [red(0.05, 0)], g: { hole: { x: -0.08, z: 0.5 }, bumps: [{ x: -0.08, z: 0.5, s: 0.32, a: -0.035 }], look: 0 } },
     { name: 'The thin cut', tip: 'Clip the side of the red to send it off at an angle.', x: -0.45, z: -0.6, balls: [red(0, 0)], g: { hole: { x: -0.05, z: 0.45 }, bumps: [{ x: -0.05, z: 0.45, s: 0.32, a: -0.035 }], look: 2 } },
     { name: 'The plant', tip: 'Hit the yellow and it sends the red. They are already lined up for you.', x: -0.75, z: -1.2, balls: [red(0, 0), { x: -0.0118, z: -0.0417, c: 0xffd23e }], g: { hole: { x: 0.3, z: 1.06 }, look: 1 } },
-    { name: 'The double', tip: 'Send the red into the board and back across to the hole.', x: -0.25, z: -0.5, balls: [red(0.3, -0.1)], g: { hole: { x: 0.12, z: 0.45 }, bumps: [{ x: 0.12, z: 0.45, s: 0.32, a: -0.035 }], walls: [board(0.65, -0.5, 0.65, 0.9)], look: 0 } }
+    { name: 'The double', tip: 'Send the red into the board and back across to the hole.', x: -0.25, z: -0.5, balls: [red(0.3, -0.1)], g: { hole: { x: 0.12, z: 0.45 }, bumps: [{ x: 0.12, z: 0.45, s: 0.32, a: -0.035 }], walls: [board(0.65, -0.5, 0.65, 0.9)], look: 0 } },
+    { kind: 'gates', name: 'Three in a row', tip: 'Three gates on one curling line. The first one sets up the rest.', x: 0, z: -2.2, gates: [[0.25, 0.1], [0.5, 0.11], [0.75, 0.12]], g: { tilt: [0.022, 0], stimp: 10, hole: { x: 0, z: 2.2 }, look: 0 } },
+    { kind: 'gates', name: 'The needle', tip: 'One tiny gate, right at the end. Pace matters as much as line.', x: 0, z: -2, gates: [[0.8, 0.075]], g: { tilt: [-0.014, 0.006], stimp: 10, hole: { x: 0, z: 1.8 }, look: 2 } },
+    { kind: 'gates', name: 'The letterbox', tip: 'A slot in the wall, and the slope carries you across it.', x: -0.5, z: -1.8, g: { tilt: [0.018, 0], stimp: 10, hole: { x: 0, z: 1.7 }, walls: [board(-1.5, 0.6, -0.1, 0.6), board(0.15, 0.6, 1.5, 0.6)], look: 1 } },
+    { kind: 'gates', name: 'The slalom', tip: 'Left, right, left. Let the humps do the steering.', x: 0, z: -4.4, gates: [[0.25, 0.13], [0.5, 0.13], [0.75, 0.13]], g: { bumps: [{ x: -1.3, z: -2.6, s: 1, a: 0.075 }, { x: 1.3, z: 0, s: 1, a: 0.09 }, { x: -1.3, z: 2.4, s: 1, a: 0.075 }], stimp: 11, hole: { x: 0, z: 4.2 }, look: 2 } },
+    { kind: 'slopes', name: 'King of the hill', tip: 'The hole sits on top of a hill. Too soft and it comes all the way back.', x: -0.3, z: -2.6, g: { bumps: [{ x: 0, z: 1, s: 0.95, a: 0.2 }], stimp: 9, hole: { x: 0, z: 1 }, look: 1 } },
+    { kind: 'slopes', name: 'The plughole', tip: 'A great big bowl. Send it round the side and let it spiral in.', x: -1.7, z: -2.1, aim0: 0.1, limit: 0.9, g: { bumps: [{ x: 0, z: 0.6, s: 1.3, a: -0.3 }], stimp: 11, hole: { x: 0.95, z: 1.5 }, look: 0 } },
+    { kind: 'slopes', name: 'Off the cliff', tip: 'It hangs on the edge, then drops away. The hole is just below.', x: 0.7, z: -2.6, g: { tilt: [0.01, 0], tiers: [{ x: 0, z: 0.3, nx: 0.25, nz: 0.97, h: -0.32, w: 0.6 }], stimp: 9, hole: { x: 0, z: 1.7 }, look: 2 } },
+    { kind: 'bounce', name: 'Round the corner', tip: 'The hole is round the bend. The angled board points the way.', x: -1.1, z: -1.8, aim0: 0, limit: 0.6, g: { hole: { x: 1.2, z: 0.9 }, walls: [board(-1.5, 0.5, -0.7, 1.3), board(-0.7, -1.4, -0.7, 0.35), board(-0.7, 0.35, 1.5, 0.35)], stimp: 10, look: 0 } },
+    { kind: 'bounce', name: 'The back board', tip: 'Go past on the right and bring it back off the angled board.', x: 0, z: -1.7, g: { hole: { x: 0, z: 1 }, walls: [board(-0.4, 0.5, 0.4, 0.5), board(0.3, 1.78, 1.14, 1.22)], stimp: 9.5, look: 2 } },
+    { kind: 'bounce', name: 'The zigzag', tip: 'Two walls, two bounces.', x: -0.2, z: -1.6, g: { hole: { x: 0, z: 1.9 }, walls: [board(0.45, -1.6, 0.45, 2.3, 0.85), board(-0.45, -1.6, -0.45, 2.3, 0.85), board(-0.45, -0.7, 0.08, -0.7), board(0.1, 0.5, 0.45, 0.5)], stimp: 11, look: 1 } },
+    { kind: 'bounce', name: 'Down the alley', tip: 'Side to side between the boards, with a slope pulling at it.', x: -0.25, z: -1.8, g: { tilt: [0.012, 0], hole: { x: 0.2, z: 1.8 }, walls: [board(0.45, -1.6, 0.45, 2.1), board(-0.45, -1.6, -0.45, 2.1), board(-0.1, 0.1, 0.1, 0.1)], stimp: 10, look: 0 } },
+    { kind: 'snooker', name: 'The long pot', tip: 'Dead straight, but a long way off. Hit it full in the middle.', x: 0.42, z: -2.1, balls: [red(0.06, -0.3)], g: { hole: { x: -0.08, z: 0.4 }, bumps: [{ x: -0.08, z: 0.4, s: 0.34, a: -0.04 }], look: 1 } },
+    { kind: 'snooker', name: 'Two for one', tip: 'Two reds, one shot. Both have to drop.', x: 0, z: -1, balls: [red(0.0225, 0.2), red(-0.0225, 0.2)], g: { hole: { x: 0, z: 0.42 }, bumps: [{ x: 0, z: 0.42, s: 0.3, a: -0.05 }], look: 2 } },
+    { kind: 'snooker', name: 'Snookered', tip: 'The yellows are in the way. Come off the board to reach the red.', x: -0.35, z: -0.9, balls: [red(0.02, 0.15), { x: -0.17, z: -0.34, c: 0xffd23e }, { x: -0.11, z: -0.37, c: 0xffd23e }], aim0: 0.8, limit: 0.7, g: { hole: { x: -0.32, z: 0.45 }, bumps: [{ x: -0.32, z: 0.45, s: 0.36, a: -0.05 }], walls: [board(0.5, -0.9, 0.5, 0.8)], look: 0 } },
+    { kind: 'spares', name: 'The corner pin', tip: 'One pin left, out on the right, on a lane that leans.', spare: [10], g: lane(2.8, { tilt: [0.02, 0], look: 1 }) },
+    { kind: 'spares', name: 'The bucket', tip: 'Four pins in a diamond. Hit the front one a touch off centre.', spare: [2, 4, 5, 8], g: lane(2.6, { tilt: [-0.012, 0], look: 0 }) },
+    { kind: 'spares', name: 'The picket fence', tip: 'Four in a line. Start the front one and let them topple.', spare: [1, 2, 4, 7], g: lane(2.6, { tilt: [0.008, 0.01], look: 2 }) },
+    { kind: 'spares', name: 'The baby split', tip: 'Two pins with a gap between. Squeeze through and clip both.', spare: [3, 10], g: lane(2.6, { bumps: [{ x: 0.4, z: -0.2, s: 0.7, a: 0.04 }], look: 1 }) },
+    { kind: 'spares', name: 'The bedposts', tip: 'The famous one. Clip a post, then let the boards bring you back for the other.', spare: [7, 10], g: lane(2.2, { stimp: 11, look: 0, walls: [board(-0.27, 0.8, -0.27, 1.75, 0.9), board(0.27, 0.8, 0.27, 1.75, 0.9), board(-0.27, 1.75, 0.27, 1.75, 0.9)] }) },
+    { kind: 'ramps', name: 'The ski jump', tip: 'Up the ramp and over the water. Then it has to stop.', x: 0, z: -2.4, g: { tilt: [0, 0.012], stimp: 8.5, hole: { x: 0, z: 2.6 }, ramps: [ramp(0, -1.2, 0.55, 0.09)], water: [stream(-0.5, -0.15)], look: 0 } },
+    { kind: 'ramps', name: 'Over the log', tip: 'Too slow and you clatter into it.', x: -0.4, z: -2.2, g: { tilt: [0.012, 0.012], stimp: 8.5, hole: { x: 0, z: 2.4 }, ramps: [ramp(-0.3, -1.1, 0.5, 0.09, 0.34, 0.06)], walls: [log(-1.6, -0.3, 1.6, -0.3)], look: 2 } },
+    { kind: 'ramps', name: 'The long jump', tip: 'Twice the water, so twice the nerve. The bank beyond will slow it down.', x: 0, z: -3, g: { tiers: [{ x: 0, z: 1.8, nx: 0, nz: 1, h: 0.42, w: 0.7 }], stimp: 8.5, hole: { x: 0.15, z: 3.4 }, ramps: [ramp(0, -1.7, 0.6, 0.13)], water: [stream(-0.95, -0.2)], look: 1 } },
+    { kind: 'ramps', name: 'Jump and turn', tip: 'The hole is not where the ramp points. The slope will bring it round.', x: -0.9, z: -2.4, aim0: 0, limit: 0.5, g: { tilt: [-0.034, 0.012], stimp: 9, hole: { x: 0.1, z: 3.3 }, ramps: [ramp(-0.9, -1.3, 0.5, 0.085, 0.4)], water: [stream(-0.65, -0.35)], look: 0 } },
+    { kind: 'ramps', name: 'The slam dunk', tip: 'No rolling in. It has to drop straight out of the air.', x: 0, z: -1.4, g: { stimp: 9, hole: { x: 0, z: 1 }, ramps: [ramp(0, 0.1, 0.55, 0.11, 0.3)], water: [stream(0.68, 0.9), stream(1.12, 1.7)], look: 2 } },
+    { kind: 'ramps', name: 'Walk the plank', tip: 'No ramp, just one narrow bridge, and the slope is pulling you off it.', x: 0.3, z: -2.2, g: { tilt: [0.016, 0], stimp: 10, hole: { x: 0, z: 2.2 }, water: [stream(-0.5, 0.4)], planks: [strip(0.28, -0.55, 1, 0.2)], look: 1 } }
   ];
-  const TRICK_LINES = { 5: [0.15, 2.8], 6: [0.978, 3.6], 7: [0.48, 2.68], 8: [0.228, 2.68], 10: [-0.193, 1.6], 11: [0.694, 1.7], 12: [0.577, 3.1], 13: [0.938, 1.8] }; // lines the solver cannot find by itself: [angle, speed]
+  ['gates', 'slopes', 'slopes', 'slopes', 'gates', 'gates', 'bounce', 'slopes', 'slopes', 'slopes', 'snooker', 'snooker', 'snooker', 'snooker'].forEach((k, i) => { TRICKS[i].kind = k; });
+  const TRICK_LINES = { 5: [0.15, 2.8], 6: [0.978, 3.6], 7: [0.48, 2.68], 8: [0.228, 2.68], 10: [-0.193, 1.6], 11: [0.694, 1.7], 12: [0.577, 3.1], 13: [0.938, 1.8],
+    16: [0.246, 2.504], 18: [0.0814, 3.547], 19: [0.7816, 2.469], 20: [-0.3049, 2.119], 21: [0.3262, 3.861], 22: [0.245, 3.226], 23: [0.5208, 2.707], 24: [0.7828, 3.703], 25: [-0.1974, 2.067], 26: [0.0458, 2.901], 27: [0.9422, 1.802], 28: [0.0035, 2.942], 29: [0.014, 4.759], 30: [0.0105, 4.664], 31: [-0.0162, 5.569], 32: [-0.1151, 5.016], 33: [-0.0009, 4.011], 34: [0.1104, 3.612], 35: [0.0191, 4.994], 36: [0.0656, 3.884], 37: [0, 3.24], 38: [0.0019, 2.9] }; // lines the solver cannot find by itself: [angle, speed]
   function buildTrick(i) {
-    const t = TRICKS[i], g = blankGreen(JSON.parse(JSON.stringify(t.g))); g.seed = 500 + i; if (t.balls) g.balls = t.balls;
+    const t = TRICKS[i], g = blankGreen(JSON.parse(JSON.stringify(t.g))); g.seed = 500 + i; if (t.balls) { g.balls = t.balls; g.blind = t.aim0 != null; } // blind: no straight route to the first ball
+    if (t.spare) { g.spare = t.spare; t.x = g.tee.x; t.z = g.tee.z; } if (g.water && !g.planks) g.planks = [];
     const L = TRICK_LINES[i], best = L ? { ang: L[0], v0: L[1], off: 0 } : solve(g, t.x, t.z);
     if (t.gates && best) {
       const p = run(g, t.x, t.z, best.ang, best.v0, { path: true }).path;
@@ -367,9 +450,9 @@ const TR = (() => {
         for (const s of [-1, 1]) g.walls.push(peg(p[k][0] + s * nx * w / 2, p[k][1] + s * nz * w / 2));
       }
     }
-    return { green: g, x: t.x, z: t.z, best, aim0: t.balls ? Math.atan2(t.balls[t.balls.length - 1].x - t.x, t.balls[t.balls.length - 1].z - t.z) : t.aim0, limit: t.limit, name: t.name, tip: t.tip };
+    return { green: g, x: t.x, z: t.z, best, aim0: t.balls && t.aim0 == null ? Math.atan2(t.balls[t.balls.length - 1].x - t.x, t.balls[t.balls.length - 1].z - t.z) : t.aim0, limit: t.limit, name: t.name, tip: t.tip };
   }
 
-  return { G, HOLE_R, BALL_R, FT, rng, clamp, height, grad, edge, steep, stimpDecel, newBall, strike, step, run, PIN, rack, newTable, stepAll, settled, potted, bowlScore, bowlLanes, flatRoll, flatStrike, solve, makeGreen, makePutt, blankGreen, COURSES, tourAverage, dailySet, nineSet, TRICKS, TRICK_LINES, buildTrick };
+  return { G, HOLE_R, BALL_R, FT, rng, clamp, height, grad, edge, steep, stimpDecel, newBall, strike, step, run, PIN, rack, newTable, stepAll, settled, potted, bowlScore, bowlLanes, flatRoll, flatStrike, surface, rampAt, cleared, solve, makeGreen, makePutt, blankGreen, COURSES, tourAverage, dailySet, nineSet, TRICKS, TRICK_KINDS, TRICK_LINES, buildTrick };
 })();
 if (typeof module !== 'undefined') module.exports = TR;

@@ -17,7 +17,7 @@ const SCENE = (() => {
     { sun: [-0.78, 0.36, 0.5], lit: 0xffc79a, top: 0x3a2440, low: 0xf08a5a, grass: 0x5d8f3a, rough: 0x3b3435, sand: 0x1f1b1e, flora: 'ash', lake: [-0.6, 25, 0xff5a14, 1], hills: [0x4a3038, 1.1, 1] },
     { sun: [0.8, 0.42, 0.42], lit: 0xffe6b8, top: 0x3f8fd6, low: 0xffe2bd, grass: 0x6aa83e, rough: 0xd9a868, sand: 0xf3dcae, flora: 'cactus', hills: [0xc98a5e, 0.75, 0] }
   ];
-  const col = h => new T.Color(h), gh = (x, z) => green ? TR.height(green, x, z) * VE : 0;
+  const col = h => new T.Color(h), gh = (x, z) => green ? TR.height(green, x, z) * VE : 0, top = (x, z) => green ? gh(x, z) + TR.surface(green, x, z) - TR.height(green, x, z) : 0; // gh is the grass, top is whatever the ball would be sitting on
 
   /* ---------- ground ---------- */
   const U = {
@@ -191,7 +191,7 @@ const SCENE = (() => {
       const P = g.attributes.position.array, A = g.attributes.al.array, c = Math.min(pts.length, n);
       for (let i = 0; i < c; i++) {
         const a = pts[Math.max(0, i - 1)], b = pts[Math.min(c - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l * w, nz = (b[0] - a[0]) / l * w;
-        for (let s = 0; s < 2; s++) { const x = pts[i][0] + (s ? nx : -nx), z = pts[i][1] + (s ? nz : -nz), k = i * 6 + s * 3; P[k] = x; P[k + 1] = gh(x, z) + 0.006; P[k + 2] = z; A[i * 2 + s] = fade ? fade(i, c) : 1; }
+        for (let s = 0; s < 2; s++) { const x = pts[i][0] + (s ? nx : -nx), z = pts[i][1] + (s ? nz : -nz), k = i * 6 + s * 3; P[k] = x; P[k + 1] = top(x, z) + 0.006; P[k + 2] = z; A[i * 2 + s] = fade ? fade(i, c) : 1; }
       }
       g.setDrawRange(0, Math.max(0, c - 1) * 6); g.attributes.position.needsUpdate = g.attributes.al.needsUpdate = true; m.visible = c > 1;
     };
@@ -216,13 +216,47 @@ const SCENE = (() => {
 
   /* ---------- pegs, mugs, boards ---------- */
   const props = new T.Group(); scene.add(props);
+  const boards = document.createElement('canvas'); boards.width = 64; boards.height = 256; // planks laid across a ramp or a bridge
+  { const x = boards.getContext('2d'); for (let i = 0; i < 8; i++) { x.fillStyle = ['#b98551', '#ad7a48', '#c08d59', '#b28050'][i % 4]; x.fillRect(0, i * 32, 64, 32); x.fillStyle = '#6d4726'; x.fillRect(0, i * 32, 64, 2); } }
+  const boardT = new T.CanvasTexture(boards), boardM = new T.MeshLambertMaterial({ map: boardT, side: T.DoubleSide }), sideM = new T.MeshLambertMaterial({ color: 0x7a4f2b, side: T.DoubleSide });
+  const deck = document.createElement('canvas'); deck.width = 128; deck.height = 256; // a ramp gets lighter as it climbs, with arrows and a red and white lip, so it reads as a slope from behind
+  { const x = deck.getContext('2d'); x.drawImage(boards, 0, 0, 128, 256); const g = x.createLinearGradient(0, 256, 0, 0); g.addColorStop(0, 'rgba(40,20,5,.45)'); g.addColorStop(0.5, 'rgba(255,240,210,0)'); g.addColorStop(1, 'rgba(255,244,220,.55)'); x.fillStyle = g; x.fillRect(0, 0, 128, 256);
+    x.strokeStyle = '#fff'; x.lineWidth = 9; for (const y of [70, 130, 190]) { x.beginPath(); x.moveTo(36, y + 22); x.lineTo(64, y); x.lineTo(92, y + 22); x.stroke(); } for (let i = 0; i < 8; i++) { x.fillStyle = i % 2 ? '#fff' : '#d4212c'; x.fillRect(i * 16, 0, 16, 18); } }
+  const deckM = new T.MeshLambertMaterial({ map: new T.CanvasTexture(deck), side: T.DoubleSide });
+  const pool = document.createElement('canvas'); pool.width = pool.height = 256;
+  { const x = pool.getContext('2d'), r = TR.rng(9); x.fillStyle = '#1f6f9f'; x.fillRect(0, 0, 256, 256); for (let i = 0; i < 90; i++) { x.strokeStyle = r() < 0.6 ? 'rgba(150,215,240,.35)' : 'rgba(8,50,85,.4)'; x.lineWidth = 2 + r() * 4; const a = r() * 256, b = r() * 256, l = 14 + r() * 46; x.beginPath(); x.moveTo(a, b); x.quadraticCurveTo(a + l / 2, b - 7, a + l, b); x.stroke(); } }
+  const poolT = new T.CanvasTexture(pool); poolT.wrapS = poolT.wrapT = T.RepeatWrapping; poolT.repeat.set(40, 0.6);
+  const waterM = new T.MeshBasicMaterial({ map: poolT, side: T.DoubleSide }), bankM = new T.MeshLambertMaterial({ color: 0x5b4a35, side: T.DoubleSide });
+  // A sheet laid along a strip: nu by nv squares, with y giving the height at each place.
+  function sheet(q, u0, u1, v0, v1, nu, nv, y, mat) {
+    const sa = Math.sin(q.a), ca = Math.cos(q.a), p = [], uv = [], ix = [], g = new T.BufferGeometry();
+    for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) { const u = u0 + (u1 - u0) * i / nu, v = v0 + (v1 - v0) * j / nv, x = q.x + u * sa + v * ca, z = q.z + u * ca - v * sa; p.push(x, y(x, z, u, j), z); uv.push(j / nv, i / nu); if (i < nu && j < nv) { const k = i * (nv + 1) + j; ix.push(k, k + nv + 1, k + 1, k + 1, k + nv + 1, k + nv + 2); } }
+    g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); g.setIndex(ix); g.computeVertexNormals(); const m = new T.Mesh(g, mat); props.add(m); return m;
+  }
+  function wall(q, pts, y0, y1) { // an upright face following pts, each [along, across]
+    const sa = Math.sin(q.a), ca = Math.cos(q.a), p = [], ix = [], g = new T.BufferGeometry();
+    pts.forEach(([u, v], i) => { const x = q.x + u * sa + v * ca, z = q.z + u * ca - v * sa; p.push(x, y0(x, z), z, x, y1(x, z, u), z); if (i) ix.push(i * 2 - 2, i * 2 - 1, i * 2, i * 2, i * 2 - 1, i * 2 + 1); });
+    g.setAttribute('position', new T.Float32BufferAttribute(p, 3)); g.setIndex(ix); g.computeVertexNormals(); props.add(new T.Mesh(g, sideM));
+  }
+  function buildStrips(g) {
+    for (const q of g.water || []) { // the banks show as a dark edge either side
+      const w = Math.min(q.w, 30) / 2; sheet(q, -0.025, q.l + 0.025, -w, w, 2, 150, (x, z) => gh(x, z) + 0.004, bankM); sheet(q, 0, q.l, -w, w, 2, 150, (x, z) => gh(x, z) + 0.007, waterM);
+    }
+    for (const q of g.planks || []) { sheet(q, 0, q.l, -q.w / 2, q.w / 2, 12, 1, (x, z) => gh(x, z) + 0.012, boardM); }
+    for (const q of g.ramps || []) {
+      const lift = (x, z, u) => gh(x, z) + TR.rampAt({ ...q, x: 0, z: 0, a: 0 }, 0, Math.min(u, q.l))[0] + 0.002, e = [...Array(17)].map((_, i) => q.l * i / 16), h = q.w / 2;
+      sheet(q, 0, q.l, -h, h, 16, 1, (x, z, u) => lift(x, z, u), deckM); for (const v of [-h, h]) wall(q, e.map(u => [u, v]), gh, lift); wall(q, [[q.l, -h], [q.l, h]], gh, lift);
+    }
+  }
+  const ring = new T.Mesh(new T.RingGeometry(0.8, 1, 32).rotateX(-Math.PI / 2), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false })); ring.visible = false; scene.add(ring); let ripple = 1;
+  function splash(b) { ripple = 0; ring.position.set(b.x, gh(b.x, b.z) + 0.014, b.z); }
   function buildProps(g) {
-    while (props.children.length) props.remove(props.children[0]);
+    while (props.children.length) { const m = props.children[0]; props.remove(m); m.geometry.dispose(); } ripple = 1; buildStrips(g);
     for (const w of g.walls) {
       const y = gh((w.x1 + w.x2) / 2, (w.z1 + w.z2) / 2);
       if (w.kind === 'board') {
-        const l = Math.hypot(w.x2 - w.x1, w.z2 - w.z1), m = new T.Mesh(new T.BoxGeometry(l + w.r * 2, 0.16, w.r * 2), new T.MeshLambertMaterial({ color: 0x8a5a33 }));
-        m.position.set((w.x1 + w.x2) / 2, y + 0.06, (w.z1 + w.z2) / 2); m.rotation.y = -Math.atan2(w.z2 - w.z1, w.x2 - w.x1); props.add(m);
+        const l = Math.hypot(w.x2 - w.x1, w.z2 - w.z1), h = w.h ?? 0.14, m = new T.Mesh(new T.BoxGeometry(l + w.r * 2, h + 0.02, w.r * 2), new T.MeshLambertMaterial({ color: 0x8a5a33 }));
+        m.position.set((w.x1 + w.x2) / 2, y + h / 2 - 0.01, (w.z1 + w.z2) / 2); m.rotation.y = -Math.atan2(w.z2 - w.z1, w.x2 - w.x1); props.add(m);
       } else if (w.kind === 'mug') {
         const m = new T.Mesh(new T.CylinderGeometry(w.r, w.r * 0.92, 0.11, 24), new T.MeshLambertMaterial({ color: 0xf4f4f0 })); m.position.set(w.x1, y + 0.055, w.z1);
         const tea = new T.Mesh(new T.CircleGeometry(w.r * 0.88, 24), new T.MeshBasicMaterial({ color: 0x8c5a2b })); tea.rotation.x = -Math.PI / 2; tea.position.set(w.x1, y + 0.1105, w.z1);
@@ -289,7 +323,7 @@ const SCENE = (() => {
   /* ---------- moving things ---------- */
   const qd = new T.Quaternion(), ax = new T.Vector3();
   function placeBall(b, dt) {
-    const y = gh(b.x, b.z); ballM.position.set(b.x, (b.st === 'cup' || b.st === 'in') ? cup.position.y + b.y : y + TR.BALL_R, b.z);
+    const y = top(b.x, b.z); ballM.position.set(b.x, b.wet ? y - TR.BALL_R * 0.35 : b.st === 'air' ? gh(b.x, b.z) + b.y + TR.height(green, green.hole.x, green.hole.z) - TR.height(green, b.x, b.z) : b.st === 'cup' || b.st === 'in' ? cup.position.y + b.y : y + TR.BALL_R, b.z);
     const w = Math.hypot(b.wx, b.wz); if (w > 1e-4 && dt) { ax.set(b.wz / w, 0, -b.wx / w); qd.setFromAxisAngle(ax, w * dt / TR.BALL_R); ballM.quaternion.premultiply(qd); }
     U.ball.value.set(b.x, b.z, b.y < TR.BALL_R * 0.5 ? 0 : 1);
   }
@@ -311,10 +345,12 @@ const SCENE = (() => {
     const P = slopeR.geometry.attributes.position; // taper to an arrow head
     for (let i = 7; i <= 12; i++) { const w = (12 - i) / 5 * 0.085; for (let s = 0; s < 2; s++) { P.array[(i * 2 + s) * 3] = p[i][0] + (s ? -dz : dz) * w; P.array[(i * 2 + s) * 3 + 2] = p[i][1] + (s ? dx : -dx) * w; } }
   }
-  function resize() { W = innerWidth; H = canvas.clientHeight || innerHeight; R.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); R.setSize(W, H, false); cam.aspect = W / H; cam.fov = W / H < 0.62 ? 54 : 46; cam.updateProjectionMatrix(); }
-  addEventListener('resize', resize); resize();
+  function resize() {
+    const short = navigator.standalone && innerWidth < innerHeight ? screen.height - innerHeight : 0; document.documentElement.style.setProperty('--gap', (short > 0 && short < 90 ? short : 0) + 'px'); // see style.css: only an iPhone home screen app falls short
+    W = innerWidth; H = canvas.clientHeight || innerHeight; R.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); R.setSize(W, H, false); cam.aspect = W / H; cam.fov = W / H < 0.62 ? 54 : 46; cam.updateProjectionMatrix(); }
+  addEventListener('resize', resize); resize(); setTimeout(resize, 700); // the first measurement can come too early
   const v3 = new T.Vector3(), ray = new T.Raycaster();
-  function project(x, z, up = 0) { v3.set(x, gh(x, z) + up, z).project(cam); return { x: (v3.x + 1) / 2 * W, y: (1 - v3.y) / 2 * H, on: v3.z < 1 }; }
+  function project(x, z, up = 0) { v3.set(x, top(x, z) + up, z).project(cam); return { x: (v3.x + 1) / 2 * W, y: (1 - v3.y) / 2 * H, on: v3.z < 1 }; }
   function pick(sx, sy) { // march the ray to the ground
     ray.setFromCamera(new T.Vector2(sx / W * 2 - 1, 1 - sy / H * 2), cam); const o = ray.ray.origin, d = ray.ray.direction;
     for (let s = 0.2; s < 60; s += 0.05) { const x = o.x + d.x * s, z = o.z + d.z * s; if (o.y + d.y * s < gh(x, z)) return { x, z }; } return null;
@@ -330,7 +366,8 @@ const SCENE = (() => {
       const k = t; for (let i = 0; i < segs.length; i++) { const s = segs[i]; let f = (s[4] * k + i * 0.37) % 1; if (f < 0) f += 1; if (Math.abs(s[4]) < 0.03) f = 0.5; f = (f - 0.5) * 0.6; const x = s[0] + s[2] * f, z = s[1] + s[3] * f; bpA[i * 3] = x; bpA[i * 3 + 1] = gh(x, z) + 0.012; bpA[i * 3 + 2] = z; } bg.attributes.position.needsUpdate = true;
     }
     flash = Math.max(0, flash - dt * 2.5); head.emissiveIntensity = 0.55 + flash; halo.visible = !!cueCol; halo.material.uniforms.a.value = 0.5 + flash; { const w = still ? 0 : flash * 0.45; halo.scale.set(0.34 + w, 1, 0.24 + w); }
+    if (!still) poolT.offset.x = t * 0.03 % 1; ripple = Math.min(1, ripple + dt * 1.3); ring.visible = ripple < 1; ring.scale.setScalar(0.03 + ripple * 0.22); ring.material.opacity = 1 - ripple;
     R.render(scene, cam);
   }
-  return { cam, load, render, placeBall, lineBall, pin, setPutter, cue, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, potR, setTable, drawTable, size: () => [W, H] };
+  return { cam, load, render, placeBall, lineBall, pin, setPutter, cue, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, potR, setTable, drawTable, splash, size: () => [W, H] };
 })();

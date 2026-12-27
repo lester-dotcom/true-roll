@@ -40,6 +40,7 @@
   const sCup = () => { tone(520, 0.09, 0.35, 'triangle', 0, 240); tone(430, 0.08, 0.22, 'triangle', 0.1, 210); tone(380, 0.07, 0.13, 'triangle', 0.18, 200); tone(350, 0.06, 0.07, 'triangle', 0.24, 200); };
   const sPins = v => { const k = clamp(v / 3, 0.12, 1); for (let i = 0; i < 3; i++) tone(1250 + Math.random() * 900, 0.05 + Math.random() * 0.04, 0.2 * k, 'triangle', i * 0.012, 420); };
   const sBall = v => { const k = clamp(v / 3, 0.15, 1); tone(3100, 0.03, 0.3 * k, 'triangle', 0, 1700); tone(1500, 0.045, 0.22 * k, 'sine', 0, 700); };
+  const sSplash = () => { tone(900, 0.12, 0.25, 'sine', 0, 180); tone(1500, 0.16, 0.12, 'triangle', 0.03, 300); tone(420, 0.2, 0.18, 'sine', 0.07, 900); };
   const sKnock = v => tone(300, 0.07, clamp(v / 3, 0.05, 0.4), 'triangle', 0, 150);
 
   /* ---------- state ---------- */
@@ -107,7 +108,7 @@
 
   function enterRead(v) {
     phase = 'read'; show(['readBar']); sign(); SCENE.aimR.visible = false; SCENE.setPutter(B, aim, 0, false); SCENE.pin(true); SCENE.feet(null); fx = null;
-    drawGrid(true); $('views').querySelector('[data-v=hole]').textContent = mode === 'bowl' ? 'Behind pins' : 'Behind hole'; viewFrom(v);
+    drawGrid(true); $('views').querySelector('[data-v=hole]').textContent = P.green.noHole ? 'Behind pins' : 'Behind hole'; viewFrom(v);
     say(mode === 'trick' || P.tip ? P.tip : counted() ? `Tap the green to feel the slope: ${FEELS - feels} left` : 'Tap the green to feel the slope. Drag to walk round.');
   }
   // The grid stays as the player left it from putt to putt. It shows while reading and aiming, and goes away for the stroke.
@@ -143,8 +144,10 @@
     const off = aim - P.toHole; let t = '';
     if (Math.abs(off) < 0.7) { const c = Math.tan(off) * P.D / (TR.HOLE_R * 2), n = Math.abs(c), s = c > 0 ? 'left' : 'right';
       t = n < 0.12 ? 'Dead centre' : n < 0.38 ? `Just inside ${s}` : n < 0.62 ? `${s === 'left' ? 'Left' : 'Right'} edge` : n < 8 ? `${String(Math.round(n * 2) / 2).replace('.5', '½')} cup${n >= 0.75 && n < 1.25 ? '' : 's'} outside ${s}`.replace(/^0½ cups/, '½ cup') : `${ftText(n * TR.HOLE_R * 2)} ${s} of the hole`; }
-    if (table.pins.length) { const c = Math.tan(off) * P.D, n = Math.abs(c), s = c > 0 ? 'left' : 'right'; t = Math.abs(off) > 0.7 ? '' : n < 0.01 ? 'Straight at the front pin' : `${ftText(n)} ${s} of the front pin`; }
-    if (table.balls.length) { // how much of the first ball you are hitting, in snooker terms
+    if (P.green.spare) { const n = Math.abs(Math.tan(off) * P.D); t = Math.abs(off) > 0.7 ? '' : n < 0.01 ? 'Down the middle' : `${ftText(n)} ${off > 0 ? 'left' : 'right'} of centre`; }
+    else if (table.pins.length) { const c = Math.tan(off) * P.D, n = Math.abs(c), s = c > 0 ? 'left' : 'right'; t = Math.abs(off) > 0.7 ? '' : n < 0.01 ? 'Straight at the front pin' : `${ftText(n)} ${s} of the front pin`; }
+    if (P.green.blind) t = '';
+    else if (table.balls.length) { // how much of the first ball you are hitting, in snooker terms
       const o = table.balls[table.balls.length - 1], c = Math.sin(aim - Math.atan2(o.x - P.x, o.z - P.z)) * Math.hypot(o.x - P.x, o.z - P.z) / (2 * TR.BALL_R), n = 1 - Math.abs(c);
       t = n <= 0 ? 'Misses the ball' : n > 0.93 ? 'Full ball' : `${n > 0.62 ? 'Three quarter' : n > 0.37 ? 'Half' : n > 0.12 ? 'Quarter' : 'Thinnest'} ball, ${c > 0 ? 'left' : 'right'} side`;
     }
@@ -212,9 +215,10 @@
       TR.stepAll(B, table, P.green, 1 / 240); acc -= 1 / 240; SCENE.placeBall(B, 1 / 240);
       const dx = B.x - P.x, dz = B.z - P.z, along = dx * track.dirX + dz * track.dirZ, d = Math.hypot(B.x - h.x, B.z - h.z);
       if (d < track.min) { track.min = d; track.side = dx * track.dirZ - dz * track.dirX; } if (along > P.D - 0.03) track.through = 1;
-      if (++trackN % 6 === 0 && B.st === 'roll') track.path.push([B.x, B.z]);
+      if (++trackN % 6 === 0 && (B.st === 'roll' || B.st === 'air')) track.path.push([B.x, B.z]);
       if (B.st === 'cup' && B.y < -0.01 && !track.cup) { track.cup = 1; sCup(); }
-      if (B.hit) { if (B.st === 'roll' || B.lip) sKnock(B.hit); B.hit = 0; track.path.push([B.x, B.z]); }
+      if (B.hit) { if (B.st === 'roll' || B.st === 'air' || B.lip) sKnock(B.hit); B.hit = 0; track.path.push([B.x, B.z]); }
+      if (B.wet && !track.wet) { track.wet = 1; sSplash(); SCENE.splash(B); }
       for (const o of table.balls) { if (o.hit) { sKnock(o.hit); o.hit = 0; } if (o.st === 'cup' && o.y < -0.01 && !o.heard) { o.heard = 1; sCup(); } }
       if (table.click) { sBall(table.click); if (track.path.length) track.path.push([B.x, B.z]); table.click = 0; } if (table.clack) { sPins(table.clack); table.clack = 0; }
     }
@@ -242,8 +246,10 @@
   }
   function finish() {
     if (mode === 'bowl') { finishBowl(); return; }
-    phase = 'done'; const h = P.green.hole, shot = table.balls.length, inHole = shot ? TR.potted(B, table) : B.st === 'in', left = Math.hypot(B.x - h.x, B.z - h.z); let title = verdict(inHole, left), text = inHole || shot ? '' : detail(left); const acts = [];
-    if (shot) { const q = table.balls.find(o => o.want), d = Math.hypot(q.x - h.x, q.z - h.z), hit = Math.hypot(q.x - P.green.balls[0].x, q.z - P.green.balls[0].z) > 0.002; title = inHole ? 'Potted' : q.st === 'in' ? 'In-off' : B.st === 'in' ? 'Wrong ball' : hit ? 'Missed the pot' : 'Missed the red'; text = inHole ? '' : q.st === 'in' ? 'The red dropped, but your ball followed it in.' : B.st === 'in' ? 'Yours went in. It has to be the red.' : hit ? `The red finished ${ftText(d)} from the hole.` : ''; }
+    phase = 'done'; const h = P.green.hole, shot = table.balls.length, spare = P.green.spare, inHole = spare ? TR.cleared(table) : shot ? TR.potted(B, table) : B.st === 'in', left = Math.hypot(B.x - h.x, B.z - h.z); let title = verdict(inHole, left), text = inHole || shot || spare ? '' : detail(left); const acts = [];
+    if (B.wet) { title = 'Splash!'; text = 'In the water.'; }
+    if (spare) { const n = table.pins.filter(p => p.st === 'up').length; title = inHole ? 'Spare!' : n < spare.length ? `${n} still standing` : spare.length > 1 ? 'Missed the lot' : 'Missed it'; }
+    if (shot) { const i = Math.max(0, table.balls.findIndex(o => o.want && o.st !== 'in')), q = table.balls[i], d = Math.hypot(q.x - h.x, q.z - h.z), hit = Math.hypot(q.x - P.green.balls[i].x, q.z - P.green.balls[i].z) > 0.002; title = inHole ? 'Potted' : table.balls.some(o => o.want && o.st === 'in') && q.st !== 'in' ? 'One down, one left' : q.st === 'in' ? 'In-off' : B.st === 'in' ? 'Wrong ball' : hit ? 'Missed the pot' : 'Missed the red'; text = inHole ? '' : q.st === 'in' ? 'The red dropped, but your ball followed it in.' : B.st === 'in' ? 'Yours went in. It has to be the red.' : hit ? `The red finished ${ftText(d)} from the hole.` : ''; }
     if (inHole && navigator.vibrate) navigator.vibrate([12, 60, 20]);
     if (scored()) {
       if (set.n === 1) set.near[set.i] = inHole ? 0 : Math.round(left / FT * 10) / 10; // splits ties on the leaderboard
@@ -257,7 +263,7 @@
     } else if (mode === 'trick') {
       if (inHole) { inRow++; const stars = inRow >= 2 ? 3 : tries <= 3 ? 2 : 1; const was = S.tricks[tn] || 0; if (stars > was) S.tricks[tn] = stars; save(); text = inRow >= 2 ? 'Twice running. No fluke. Three stars.' : `${tries === 1 ? 'First go' : `Took ${tries} tries`}. ${'One star,Two stars'.split(',')[stars - 1] || ''}. Do it again now for three.`; } else inRow = 0;
       const again = ['Go again', () => { const t = P; setPutt(t.green, t.x, t.z, t0(t)); aim = track.aimWas ?? t.base; }, !inHole || inRow < 2];
-      acts.push(again); if (tn < TR.TRICKS.length - 1) acts.push(['Next trick', () => startTrick(tn + 1), inHole && inRow >= 2]); acts.push(['Show a line', showLine]);
+      acts.push(again); const next = kindOf(TR.TRICKS[tn].kind).find(i => i > tn); acts.push(next != null ? ['Next trick', () => startTrick(next), inHole && inRow >= 2] : ['All trick shots', () => { home(); trickSheet(); }, inHole && inRow >= 2]); acts.push(['Show a line', showLine]);
     } else {
       acts.push([inHole ? 'New green' : 'Same putt again', inHole ? newPractice : samePutt, 1], [inHole ? 'Same putt again' : 'New green', inHole ? samePutt : newPractice], ['Show the line', showLine], ['Change length', pracSheet]);
     }
@@ -272,9 +278,9 @@
   function buttons(el, acts) { for (const [t, f, main] of acts) { const b = document.createElement('button'); b.textContent = t; if (main) b.className = 'go'; b.onclick = f; el.append(b); } }
   function showLine() {
     const b = best(); if (!b) return; SCENE.lastR.visible = false; const q = TR.run(P.green, P.x, P.z, b.ang, b.v0, { path: true }), p = q.path;
-    if (q.red) { table = TR.newTable(P.green); SCENE.setTable(table); B = TR.newBall(P.x, P.z); SCENE.placeBall(B, 0); SCENE.potR.set(q.red, 0.011, () => 0.95); SCENE.traceR.visible = false; } SCENE.idealR.set(p.length > 690 ? p.filter((_, i) => i % 2 === 0) : p, 0.011, () => 0.95);
+    if (q.red || P.green.spare) { table = TR.newTable(P.green); SCENE.setTable(table); B = TR.newBall(P.x, P.z); SCENE.placeBall(B, 0); if (q.red) SCENE.potR.set(q.red, 0.011, () => 0.95); SCENE.traceR.visible = false; } SCENE.idealR.set(p.length > 690 ? p.filter((_, i) => i % 2 === 0) : p, 0.011, () => 0.95);
     const h = P.green.hole, a = P.toHole; let far = P.D; for (const q of p) far = Math.max(far, Math.hypot(q[0] - P.x, q[1] - P.z));
-    orbit = { x: (P.x + h.x) / 2, z: (P.z + h.z) / 2, a: P.base === P.toHole ? a : P.base, d: 2.2 + far * 0.75, h: 1.6 + far * 0.55, up: -0.3 * far }; phase = 'line'; say(q.red ? 'Yellow is your ball, red is where the red goes.' : 'Yellow is a line that drops. White is yours.');
+    orbit = { x: (P.x + h.x) / 2, z: (P.z + h.z) / 2, a: P.base === P.toHole ? a : P.base, d: 2.2 + far * 0.75, h: 1.6 + far * 0.55, up: -0.3 * far }; phase = 'line'; say(q.red ? 'Yellow is your ball, red is where the red goes.' : P.green.spare ? 'Yellow is a line that clears them all.' : 'Yellow is a line that drops. White is yours.');
   }
 
   /* ---------- modes ---------- */
@@ -390,8 +396,13 @@
     try { await navigator.clipboard.writeText(url ? text + '\n' + url : text); btn.textContent = 'Copied'; } catch (e) { btn.textContent = 'Could not copy'; }
   }
   window.TrueRoll = { sheet, closeSheet, send, onMenu: () => mode === 'menu' && $('sheet').hidden };
+  const kindOf = k => TR.TRICKS.map((t, i) => i).filter(i => TR.TRICKS[i].kind === k), starsIn = l => l.reduce((a, i) => a + (S.tricks[i] || 0), 0);
   function trickSheet() {
-    sheet(`<h2>Trick shots</h2><p>One star for holing it, two if it takes three tries or fewer, three for holing it twice running.</p><div class="tk">${TR.TRICKS.map((t, i) => `<button data-i="${i}"><b>${esc(t.name)}</b><span class="st" aria-label="${S.tricks[i] || 0} stars"><u>${'★'.repeat(S.tricks[i] || 0)}</u>${'★'.repeat(3 - (S.tricks[i] || 0))}</span></button>`).join('')}</div><div class="acts"></div>`, [['Close', closeSheet]]);
+    sheet(`<h2>Trick shots</h2><div class="tk">${TR.TRICK_KINDS.map(([k, name, note]) => { const l = kindOf(k); return `<button data-k="${k}"><span class="kn"><b>${name}</b><em>${note}</em></span><span class="kc"><u>★</u> ${starsIn(l)} of ${l.length * 3}</span></button>`; }).join('')}</div><div class="acts"></div>`, [['Close', closeSheet]]);
+    for (const b of $('card').querySelectorAll('[data-k]')) b.onclick = () => kindSheet(b.dataset.k);
+  }
+  function kindSheet(k) {
+    sheet(`<h2>${TR.TRICK_KINDS.find(q => q[0] === k)[1]}</h2><p>One star for doing it, two if it takes three tries or fewer, three for doing it twice running.</p><div class="tk">${kindOf(k).map(i => { const n = S.tricks[i] || 0; return `<button data-i="${i}"><b>${esc(TR.TRICKS[i].name)}</b><span class="st" aria-label="${n} stars"><u>${'★'.repeat(n)}</u>${'★'.repeat(3 - n)}</span></button>`; }).join('')}</div><div class="acts"></div>`, [['Back', trickSheet, 1], ['Close', closeSheet]]);
     for (const b of $('card').querySelectorAll('[data-i]')) b.onclick = () => startTrick(+b.dataset.i);
   }
   function pracSheet() {
@@ -411,8 +422,8 @@
       '<p>Take your stance, drag anywhere to aim, then tap <b>Set the line</b>.</p><p>You choose where the ball <b>starts</b>, not where it finishes. If the green slopes, aim to the high side and let it curl back.</p>'],
     () => { const t = S.stroke === 'true'; return [t ? 'Back and through' : 'Pull and release', pic(`<circle cx="160" cy="46" r="8" fill="#fff"/><g>${putterPic(160, 58)}<circle cx="160" cy="84" r="11" fill="#fff" opacity=".55"/><animateTransform attributeName="transform" type="translate" dur="2.4s" repeatCount="indefinite" keyTimes="0;.15;.6;.72;1" values="0 0;0 0;0 42;0 -4;0 -4" calcMode="spline" keySplines="0 0 1 1;.4 0 .6 1;.5 0 .9 .6;0 0 1 1"/></g>`, 'A putter drawn straight back, then through the ball'),
       t ? '<p>Put a finger anywhere, draw back, then stroke up through the ball in one smooth move.</p><ul><li><b>Slow into the ball</b> and it comes up short.</li><li><b>Jab at it</b> and it runs on.</li><li><b>Swing across it</b> and you push or pull it.</li></ul>' : '<p>Pull back from anywhere on the screen and let go. How far you pull sets the pace. For more feel, switch the stroke to back and through on the menu.</p>']; },
-    () => ['How far back?', `<div class="try"><div class="tryt"><b id="tryP"></b><span>backswing</span><b id="tryF"></b><span>of roll</span></div><div class="lane"><i id="tryB"></i><u style="left:25%">25</u><u style="left:50%">50</u><u style="left:75%">75</u><u style="left:100%">100 ft</u></div><input id="tryR" type="range" min="5" max="100" value="25" aria-label="Backswing, per cent"><div class="chips cues">${CUES.map((c, i) => `<button data-t="${i * 25 + 25}" style="--c:${c}">${i * 25 + 25}%</button>`).join('')}</div></div>`,
-      `<p><b>The putter flashes and changes colour</b> at each of these points. Learn how far each one rolls.</p><p><b>Twice as far back rolls four times as far.</b> Twice the backswing makes the ball twice as fast. It then covers twice the ground each second, and takes twice as long to stop. Twice times twice is four.</p><p>So 5 ft is a ${back(5)}% backswing. On an even scale it would be ${Math.round(5 / rolls(FULL) * 100)}%, a tiny twitch.</p>`],
+    () => ['How far back?', `<div class="try"><div class="tryt"><b id="tryP"></b><span>backswing</span><b id="tryF"></b><span>of roll</span></div><div class="lane"><i id="tryB"></i></div><div class="chips cues">${CUES.map((c, i) => `<button data-t="${i * 25 + 25}" style="--c:${c}">${i * 25 + 25}%</button>`).join('')}</div></div>`,
+      `<p><b>Tap the buttons above</b> to see how far each one goes on a flat, speed ${STANDARD} green.</p><p>Like real putting, power is not an even scale. Going a bit further back sends the ball a lot further.</p><p>As you draw back, the putter flashes and turns that colour when you reach each point.</p>`],
     () => ['Allow for the green', `<div class="spd">${[7, 10, 13].map(sp => { const f = TR.flatRoll(sp, back(20) / 100 * FULL * PACE) / FT; return `<div><span>Speed ${sp}</span><i style="width:${f * 2.1}%"></i><b>${Math.round(f)} ft</b></div>`; }).join('')}</div>`,
       `<p>The same ${back(20)}% backswing on three flat greens. The distances are always for a <b>flat, speed ${STANDARD} green</b>, so the rest is up to you. The speed is under the distance at the top.</p><ul><li><b>Faster green, or downhill:</b> less backswing, more curl.</li><li><b>Slower green, or uphill:</b> more backswing, less curl.</li></ul>
       <table class="sc"><tr>${[5, 10, 20, 30, 40, 60].map(f => `<th>${f} ft</th>`).join('')}</tr><tr>${[5, 10, 20, 30, 40, 60].map(f => `<td>${back(f)}%</td>`).join('')}</tr></table>`],
@@ -424,9 +435,9 @@
     const go = typeof after === 'function' ? after : null, n = GUIDE.length, [title, art, body] = GUIDE[at](), end = () => { closeSheet(); if (go) go(); };
     sheet(`<div class="gh"><h2>${title}</h2><span>${at + 1} of ${n}</span></div>${art}<div class="gb">${body}</div><div class="acts"></div>`,
       [at < n - 1 ? ['Next', () => help(after, at + 1), 1] : [go ? 'Play' : 'Got it', end, 1], ...(at ? [['Back', () => help(after, at - 1)]] : []), ...(at < n - 1 ? [[go ? 'Skip' : 'Close', end]] : [])]);
-    if ($('tryR')) {
-      const set = v => { const f = TR.flatRoll(STANDARD, v / 100 * FULL * PACE) / FT; $('tryR').value = v; $('tryP').textContent = v + '%'; $('tryF').textContent = Math.round(f) + ' ft'; $('tryB').style.width = Math.min(100, f) + '%'; $('tryB').style.background = CUES[Math.floor(v / 25) - 1] || '#dfe5ea'; for (const b of $('card').querySelectorAll('[data-t]')) b.setAttribute('aria-checked', +b.dataset.t === +v); };
-      $('tryR').oninput = e => set(e.target.value); for (const b of $('card').querySelectorAll('[data-t]')) b.onclick = () => set(b.dataset.t); set(25);
+    if ($('tryP')) {
+      const set = v => { $('tryP').textContent = v + '%'; $('tryF').textContent = Math.round(rolls(v / 100 * FULL)) + ' ft'; $('tryB').style.width = v + '%'; $('tryB').style.background = CUES[v / 25 - 1]; for (const b of $('card').querySelectorAll('[data-t]')) b.setAttribute('aria-checked', +b.dataset.t === v); };
+      for (const b of $('card').querySelectorAll('[data-t]')) b.onclick = () => set(+b.dataset.t); set(25);
     }
   }
   function sheet(html, acts) { $('card').innerHTML = html; buttons($('card').querySelector('.acts'), acts); $('sheet').hidden = false; $('sheet').scrollTop = 0; const f = $('card').querySelector('.acts button'); if (f) f.focus({ preventScroll: true }); }
