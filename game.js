@@ -10,7 +10,7 @@
   const AIM = 0.0009;       // radians of aim for each pixel dragged
 
   /* ---------- saved on this device ---------- */
-  const KEY = 'trueroll1', S = { name: '', grp: '', uid: '', queue: [], sent: 0, level: 'normal', bests: {}, bowls: {}, bowl: null, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, tour: null, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, course: 0, prac: { ft: 10, sp: 0, c: 0 } };
+  const KEY = 'trueroll1', S = { name: '', grp: '', uid: '', queue: [], sent: 0, level: 'normal', bests: {}, bowls: {}, bowl: null, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, tour: null, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, putts: [], firsts: [], course: 0, prac: { ft: 10, sp: 0, c: 0 } };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* no storage: play without saving */ }
   if (S.best != null) { S.bests.normal = S.best; S.best = null; } // scores from before there were levels
   if (S.prac.c == null) { S.prac.c = 0; S.prac.sp = 0; } // practice saved before there were courses
@@ -21,9 +21,9 @@
   /* ---------- levels ---------- */
   // Each level lists the help it gives. meter: a backswing scale, a live distance as you draw back, and a flag for a putt of this length, both for a flat, standard green. last: the line of your last putt on this green.
   const LEVELS = {
-    easy: { name: 'Easy', meter: true, last: true, note: 'A backswing scale with a live distance, and a shadow line of your last putt.' },
-    normal: { name: 'Normal', meter: false, last: true, note: 'A shadow line of your last putt, but no backswing scale.' },
-    pro: { name: 'Pro', meter: false, last: false, note: 'No backswing scale and no shadow line.' }
+    easy: { name: 'Easy', meter: true, last: true, note: 'Backswing scale, live distance and shadow line.' },
+    normal: { name: 'Normal', meter: false, last: true, note: 'Shadow line of your last putt, no scale.' },
+    pro: { name: 'Pro', meter: false, last: false, note: 'No scale and no shadow line.' }
   };
   const DAILY = 'normal'; // everyone plays Today's five and the tournament on the same level
   // A scored round keeps the level it started on, so every score on a card was made with the same help.
@@ -227,6 +227,38 @@
     sign(); if (TR.settled(B, table, P.green)) { endT += dt; if (endT > (B.st === 'in' ? 0.15 : 0.5)) finish(); }
   }
 
+  /* ---------- your putting ---------- */
+  // Every putt of a scored round, newest last: [feet, holed, past the hole, side (1 left, -1 right), break (1 high, -1 low), feet left]. Tap-ins are not counted.
+  const KEEP = 1000, RECENT = 100, BANDS = [[0, 3, 'Under 3 ft'], [3, 6, '3 to 6 ft'], [6, 10, '6 to 10 ft'], [10, 15, '10 to 15 ft'], [15, 25, '15 to 25 ft'], [25, 999, 'Over 25 ft']];
+  function record(inHole, left) {
+    let side = 0, brk = 0; if (!inHole && Math.abs(track.side) > TR.HOLE_R * 0.6 && track.min > 0.03) { side = Math.sign(track.side); const b = best(); if (b && Math.abs(Math.tan(b.off || 0) * P.D) > 0.06) brk = side === Math.sign(b.off) ? 1 : -1; }
+    S.putts.push([Math.round(P.ft * 10) / 10, +inHole, +!!track.through, side, brk, inHole ? 0 : Math.round(left / FT * 10) / 10]); S.putts = S.putts.slice(-KEEP);
+  }
+  const share = (n, of) => of ? Math.round(n / of * 100) : 0;
+  function tipFor(p) { // the one thing most worth working on
+    const miss = p.filter(x => !x[1]), far = p.filter(x => x[0] >= 20 && !x[1]), brk = miss.filter(x => x[4]), low = share(brk.filter(x => x[4] < 0).length, brk.length), sided = miss.filter(x => x[3]), L = share(sided.filter(x => x[3] > 0).length, sided.length), short = share(miss.filter(x => !x[2]).length, miss.length), near = p.filter(x => x[0] < 6);
+    if (miss.length < 10) return 'Play a few more greens and a tip will show here.';
+    if (near.length >= 10 && share(near.filter(x => x[1]).length, near.length) < 75) return 'Short ones are costing you. Try the practice green at 5 ft and hit them firmly enough to hold the line.';
+    if (short >= 60) return `You leave ${short}% of your misses short, and those never had a chance. Add a little to every backswing.`;
+    if (short <= 25) return `${100 - short}% of your misses run past. Take a touch off, so the hole plays bigger.`;
+    if (brk.length >= 8 && low >= 62) return `${low}% of your misses on breaking putts are on the low side. Aim higher than feels right.`;
+    if (brk.length >= 8 && low <= 38) return `${100 - low}% of your misses on breaking putts are on the high side. Take a little less break.`;
+    if (sided.length >= 10 && (L >= 65 || L <= 35)) return `You miss ${L >= 65 ? 'left' : 'right'} more often than not. Check your aim from behind the ball${S.stroke === 'true' ? ' and swing back and through in a straight line' : ''}.`;
+    if (far.length >= 5 && far.reduce((a, x) => a + x[5], 0) / far.length > 4.5) return 'Your long putts finish a fair way off. Judge the pace first and the line second.';
+    return 'No strong pattern in your misses, which is a good sign.';
+  }
+  function statsSheet(all) {
+    const p = all === true ? S.putts : S.putts.slice(-RECENT), f = all === true ? S.firsts : S.firsts.slice(-RECENT), miss = p.filter(x => !x[1]), far = p.filter(x => x[0] >= 20), n = miss.length, pc = g => share(miss.filter(g).length, n) + '%', brk = miss.filter(x => x[4]), high = share(brk.filter(x => x[4] > 0).length, brk.length);
+    if (!p.length) { sheet('<h2>Your putting</h2><p>Play a round and your stats will build up here: how many you hole from each distance, and which way you miss.</p><p>They count putts from Today\'s five, the tournament, career and Play nine.</p><div class="acts"></div>', [['Close', closeSheet]]); return; }
+    const rows = BANDS.map(([a, b, name]) => { const q = p.filter(x => x[0] >= a && x[0] < b); if (!q.length) return `<tr class="none"><td>${name}</td><td></td><td></td></tr>`; const me = share(q.filter(x => x[1]).length, q.length), pro = Math.round(q.reduce((t, x) => t + TR.tourHoles(x[0]), 0) / q.length * 100); return `<tr><td>${name}<small>${q.length} putt${q.length === 1 ? '' : 's'}</small></td><td><div class="mk"><i style="width:${me}%"></i><u style="left:${pro}%"></u></div></td><td>${me}%</td></tr>`; }).join('');
+    sheet(`<h2>Your putting</h2>${S.putts.length > RECENT ? `<div class="chips" role="radiogroup"><button id="stR" role="radio" aria-checked="${all !== true}">Last ${RECENT} putts</button><button id="stA" role="radio" aria-checked="${all === true}">All ${S.putts.length >= KEEP ? 'of the last ' + KEEP : S.putts.length}</button></div>` : ''}
+      <div class="big st3"><div><b>${f.length ? (f.reduce((a, b) => a + b, 0) / f.length).toFixed(2) : ''}</b>putts a green</div><div><b>${share(f.filter(x => x === 1).length, f.length)}%</b>one putts</div><div><b>${share(f.filter(x => x > 2).length, f.length)}%</b>three putts</div></div>
+      <p class="tip"><b>Work on</b>${tipFor(p)}</p><h3>Holed from</h3><table class="mr">${rows}</table><p class="small">The dark line is a tour pro.</p>
+      ${n ? `<h3>Where you miss</h3><div class="ms"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="13" fill="#0e2a19"/><path d="M60 40V12M53 19l7-8 7 8M60 80v28M53 101l7 8 7-8M40 60H12M19 53l-8 7 8 7M80 60h28M101 53l8 7-8 7" fill="none" stroke="#c8202b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/></svg><b class="n">${pc(x => x[2])}<small>past</small></b><b class="s">${pc(x => !x[2])}<small>short</small></b><b class="w">${pc(x => x[3] > 0)}<small>left</small></b><b class="e">${pc(x => x[3] < 0)}<small>right</small></b></div>` : ''}
+      ${brk.length ? `<p>On breaking putts, ${high}% of your misses are high and ${100 - high}% are low.</p>` : ''}${far.length ? `<p>From 20 ft and out you leave it ${(far.reduce((a, x) => a + x[5], 0) / far.length).toFixed(1)} ft away on average.</p>` : ''}<div class="acts"></div>`, [['Close', closeSheet, 1], ['Practice green', pracSheet]]);
+    if ($('stR')) { $('stR').onclick = () => statsSheet(); $('stA').onclick = () => statsSheet(true); }
+  }
+
   /* ---------- after the putt ---------- */
   function verdict(inHole, left) {
     if (inHole) return P.ft >= 40 ? 'From downtown!' : P.ft >= 18 ? 'What a putt' : B.lip ? 'Round the houses, and in' : 'In the hole';
@@ -252,10 +284,11 @@
     if (shot) { const i = Math.max(0, table.balls.findIndex(o => o.want && o.st !== 'in')), q = table.balls[i], d = Math.hypot(q.x - h.x, q.z - h.z), hit = Math.hypot(q.x - P.green.balls[i].x, q.z - P.green.balls[i].z) > 0.002; title = inHole ? 'Potted' : table.balls.some(o => o.want && o.st === 'in') && q.st !== 'in' ? 'One down, one left' : q.st === 'in' ? 'In-off' : B.st === 'in' ? 'Wrong ball' : hit ? 'Missed the pot' : 'Missed the red'; text = inHole ? '' : q.st === 'in' ? 'The red dropped, but your ball followed it in.' : B.st === 'in' ? 'Yours went in. It has to be the red.' : hit ? `The red finished ${ftText(d)} from the hole.` : ''; }
     if (inHole && navigator.vibrate) navigator.vibrate([12, 60, 20]);
     if (scored()) {
+      record(inHole, left);
       if (set.n === 1) set.near[set.i] = inHole ? 0 : Math.round(left / FT * 10) / 10; // splits ties on the leaderboard
       let done = inHole; if (!inHole && left < 0.32) { set.n++; done = true; text += ' Tapped in.'; }
       if (done) {
-        set.scores[set.i] = set.n; S.st.holes++; if (set.n === 1) S.st.one++; const ft = set.list[set.i].feet; S.st.sg += TR.tourAverage(ft) - set.n;
+        set.scores[set.i] = set.n; S.firsts.push(set.n); S.firsts = S.firsts.slice(-KEEP); S.st.holes++; if (set.n === 1) S.st.one++; const ft = set.list[set.i].feet; S.st.sg += TR.tourAverage(ft) - set.n;
         text = `${text} ${set.n === 1 ? 'One putt' : set.n + ' putts'} from ${ft} ft. A tour pro averages ${TR.tourAverage(ft).toFixed(2)}.`; set.cur = null; set.done = set.i + 1; persist();
         acts.push([set.i + 1 < set.list.length ? 'Next green' : 'See your card', () => nextHole(), 1], ['Show the line', showLine]);
       } else { set.cur = [B.x, B.z]; persist(); acts.push([`Putt again from ${ftText(left)}`, () => { const g = P.green; setPutt(g, B.x, B.z); }, 1]); }
@@ -503,10 +536,10 @@
     $('nineSub').textContent = S.nine && S.nine.done < 9 ? `Carry on, hole ${Math.min(9, (S.nine.done > S.nine.i ? S.nine.done : S.nine.i) + 1)}, ${(LEVELS[S.nine.level] || LEVELS.normal).name}` : 'Six courses to pick from';
     $('bowlSub').textContent = S.bowl ? `Carry on, frame ${TR.bowlScore(S.bowl.rolls).findIndex(f => !f.over) + 1}, ${LEVELS[S.bowl.level].name}` : S.bowls[S.level] != null ? `Your ${level().name} best: ${S.bowls[S.level]}` : 'Five frames, ten pins';
     $('trickSub').textContent = `${stars} of ${TR.TRICKS.length * 3} stars`; $('strokeOpt').textContent = S.stroke === 'true' ? 'Stroke: back and through' : 'Stroke: pull and release'; $('soundOpt').textContent = S.sound ? 'Sound on' : 'Sound off';
-    $('stats').textContent = S.st.holes ? `${S.st.holes} green${S.st.holes === 1 ? '' : 's'} played, ${Math.round(S.st.one / S.st.holes * 100)}% one putts${S.streak ? `, ${S.streak} day streak` : ''}` : '';
+    $('stats').textContent = S.st.holes ? `${Math.round(S.st.one / S.st.holes * 100)}% one putts${S.streak ? `, ${S.streak} day streak` : ''}` : 'Stats and tips';
   }
   const first = f => () => { wake(); if (!S.seen) { S.seen = 1; save(); help(f); } else f(); };
-  $('dailyBtn').onclick = first(startDaily); $('tourBtn').onclick = first(tourSheet); $('nineBtn').onclick = first(nineSheet); $('trickBtn').onclick = first(trickSheet); $('pracBtn').onclick = first(pracSheet); $('bowlBtn').onclick = first(() => startBowl(false));
+  $('dailyBtn').onclick = first(startDaily); $('tourBtn').onclick = first(tourSheet); $('statBtn').onclick = () => statsSheet(); $('nineBtn').onclick = first(nineSheet); $('trickBtn').onclick = first(trickSheet); $('pracBtn').onclick = first(pracSheet); $('bowlBtn').onclick = first(() => startBowl(false));
   $('levels').onclick = e => { const l = e.target.dataset.l; if (l) { S.level = l; save(); menu(); } };
   $('strokeOpt').onclick = () => { S.stroke = S.stroke === 'true' ? 'simple' : 'true'; save(); menu(); }; $('soundOpt').onclick = () => { S.sound = S.sound ? 0 : 1; save(); wake(); menu(); };
   // The ? button opens the guide at the step you are on.

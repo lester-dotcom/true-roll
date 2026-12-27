@@ -22,13 +22,12 @@ h1 i{font-style:normal;background:var(--deep);color:var(--paper);width:min(37px,
 h1 span+span i{background-color:var(--red)}
 .sub{margin:0 0 10px;font-size:15px}
 .chips.lv{margin:12px 0 6px}.chips.lv button{min-height:44px;font-size:17px}
-.row{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:54px;border-top:2px solid var(--line);border-radius:0;padding:4px 6px;text-align:left}
+.row{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;min-height:50px;border-top:2px solid var(--line);border-radius:0;padding:4px 6px;text-align:left}
 .row b{font-size:26px;white-space:nowrap;flex:none}.row span{font-size:15px;font-weight:600;text-align:right;color:#3d5a47}
 .row.red{background:var(--red);border-radius:6px;padding:4px 12px;border:0;margin-bottom:4px;min-height:60px}
 .row.red b,.row.red span{color:#fff}
 .opts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
 .opts button,.chips button{flex:1 1 auto;min-height:44px;font-size:15px;padding:0 10px;background:#e3ebdd}
-.stats{margin:10px 0 0;font-size:14px;color:#3d5a47}.stats:empty{display:none}
 /* on the green */
 #hud{position:fixed;inset:0;pointer-events:none;z-index:4}
 #hud button{pointer-events:auto}
@@ -69,6 +68,7 @@ h1 span+span i{background-color:var(--red)}
 .tk button{display:flex;justify-content:space-between;align-items:center;width:100%;border-top:2px solid var(--line);border-radius:0;padding:4px 4px;min-height:48px;text-align:left}
 .tk .st{letter-spacing:3px;color:#c9d3c4;font-size:20px}.tk .st u{text-decoration:none;color:var(--red)}
 @media(min-width:800px){#menu{place-items:center start;padding-left:7vw}}
+.row span{line-height:1.2}
 @media(max-height:620px){.board{padding:12px}.row{min-height:46px}h1{font-size:34px}h1 i{width:29px;height:40px}.sub{margin:0 0 6px}.chips.lv{margin:8px 0 4px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 #gauge .mt{font:700 24px 'Barlow Condensed',sans-serif;fill:#fff;paint-order:stroke;stroke:#0009;stroke-width:4px}
@@ -78,6 +78,12 @@ h1 span+span i{background-color:var(--red)}
 .lb .me td{background:var(--deep);color:#fff}
 .ask{display:flex;gap:8px;margin:6px 0 10px}.ask input{flex:1;font:600 16px Barlow,sans-serif;color:var(--ink);background:#fff;border:2px solid var(--line);border-radius:6px;padding:0 12px;min-height:46px;-webkit-user-select:text;user-select:text}.ask button,#lbInv{background:var(--deep);color:#fff}#lbAsk label{font-size:15px;font-weight:600}
 .lb.tour :is(td,th):nth-child(2){width:46%}.lb .cut td{width:auto;text-align:left!important;font-size:13px;color:var(--red);padding:4px}
+.card h3{margin:14px 0 4px;font:700 24px/1.1 "Barlow Condensed",sans-serif}
+.st3{justify-content:space-between;gap:10px}.st3 b{font-size:42px}
+.mr{width:100%;border-collapse:collapse}.mr td{padding:5px 0;font-weight:600;border-top:2px solid var(--line)}.mr td:first-child{width:92px;font-size:15px;line-height:1.15}.mr td:last-child{width:52px;text-align:right;font:700 22px "Barlow Condensed",sans-serif}.mr small{display:block;font-weight:500;font-size:13px;color:#3d5a47}.mr .none{opacity:.45}
+.mk{position:relative;height:16px;margin:0 4px 0 8px;background:#e3ebdd;border-radius:3px}.mk i{display:block;height:100%;background:var(--red);border-radius:3px}.mk u{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:var(--deep)}
+.ms{display:grid;grid-template:"a n b" auto "w c e" auto "d s f" auto/1fr 110px 1fr;align-items:center;justify-items:center;max-width:300px;margin:4px auto}.ms svg{grid-area:c;width:100%}.ms b{font-size:28px;line-height:1;text-align:center}.ms small{font:600 14px Barlow,sans-serif;color:#3d5a47;margin-left:5px}.ms .n{grid-area:n}.ms .s{grid-area:s}.ms .w{grid-area:w}.ms .e{grid-area:e}.ms :is(.w,.e) small{display:block;margin:0}
+.tip{border:2px solid var(--line);border-radius:6px;padding:8px 12px}.tip b{display:block}
 .tc{display:flex;gap:12px;align-items:center;margin:8px 0}.tc img{width:112px;height:auto;border-radius:6px;flex:none}.tc p{margin:0}.tc b{display:block;font-size:22px}
 .rds{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}.rds div{border:2px solid var(--line);border-radius:6px;padding:6px 4px;text-align:center}.rds span{display:block;font-size:14px;color:#3d5a47}.rds b{font-size:22px}.rds .now{border-color:var(--red)}.rds .done{background:var(--deep);border-color:var(--deep);color:#fff}.rds .done span{color:#fff}
 .small{font-size:14px;color:#3d5a47}.bad{color:var(--red);font-weight:700}

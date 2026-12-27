@@ -379,6 +379,16 @@ const TR = (() => {
     for (let i = 1; i < TOUR.length; i++) if (ft <= TOUR[i][0]) { const a = TOUR[i - 1], b = TOUR[i]; return a[1] + (b[1] - a[1]) * (ft - a[0]) / (b[0] - a[0]); }
     return 2.45;
   }
+  // How often a tour professional holes a putt, by distance in feet, from the same work.
+  const HOLED = [[0, 1], [2, 0.99], [3, 0.96], [4, 0.88], [5, 0.77], [6, 0.66], [8, 0.5], [10, 0.4], [15, 0.23], [20, 0.15], [30, 0.07], [40, 0.04], [60, 0.02], [90, 0.01]];
+  function tourHoles(ft) {
+    for (let i = 1; i < HOLED.length; i++) if (ft <= HOLED[i][0]) { const a = HOLED[i - 1], b = HOLED[i]; return a[1] + (b[1] - a[1]) * (ft - a[0]) / (b[0] - a[0]); }
+    return 0.01;
+  }
+  // A computer player's putts on each green. off is 0 for a tour professional and about 1 for a club golfer: fewer single putts and more threes, most of all from long range.
+  function rival(seed, list, off) {
+    const r = rng(seed >>> 0); r(); return list.map(s => { const one = tourHoles(s.feet) * (1 - 0.42 * off), three = clamp(tourAverage(s.feet) - 2 + tourHoles(s.feet) + off * 0.3 * clamp(s.feet / 30, 0.1, 1.2), 0, 0.6), q = r(); return q < one ? 1 : q > 1 - three ? 3 : 2; });
+  }
 
   /* ---------- sets ---------- */
   function dailySet(key) { // key is yyyymmdd
@@ -470,6 +480,6 @@ const TR = (() => {
     return { green: g, x: t.x, z: t.z, best, aim0: t.balls && t.aim0 == null ? Math.atan2(t.balls[t.balls.length - 1].x - t.x, t.balls[t.balls.length - 1].z - t.z) : t.aim0, limit: t.limit, name: t.name, tip: t.tip };
   }
 
-  return { G, HOLE_R, BALL_R, FT, rng, clamp, height, grad, edge, steep, stimpDecel, newBall, strike, step, run, PIN, rack, newTable, stepAll, settled, potted, bowlScore, bowlLanes, flatRoll, flatStrike, surface, rampAt, cleared, solve, makeGreen, makePutt, blankGreen, COURSES, tourAverage, dailySet, nineSet, tourCourse, tourSet, TRICKS, TRICK_KINDS, TRICK_LINES, buildTrick };
+  return { G, HOLE_R, BALL_R, FT, rng, clamp, height, grad, edge, steep, stimpDecel, newBall, strike, step, run, PIN, rack, newTable, stepAll, settled, potted, bowlScore, bowlLanes, flatRoll, flatStrike, surface, rampAt, cleared, solve, makeGreen, makePutt, blankGreen, COURSES, tourAverage, tourHoles, rival, dailySet, nineSet, tourCourse, tourSet, TRICKS, TRICK_KINDS, TRICK_LINES, buildTrick };
 })();
 if (typeof module !== 'undefined') module.exports = TR;
