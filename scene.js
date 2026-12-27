@@ -360,9 +360,8 @@ const SCENE = (() => {
     for (let i = 7; i <= 12; i++) { const w = (12 - i) / 5 * 0.085; for (let s = 0; s < 2; s++) { P.array[(i * 2 + s) * 3] = p[i][0] + (s ? -dz : dz) * w; P.array[(i * 2 + s) * 3 + 2] = p[i][1] + (s ? dx : -dx) * w; } }
   }
   function resize() {
-    const short = navigator.standalone && innerWidth < innerHeight ? screen.height - innerHeight : 0; document.documentElement.style.setProperty('--gap', (short > 0 && short < 90 ? short : 0) + 'px'); // see style.css: only an iPhone home screen app falls short
     W = innerWidth; H = canvas.clientHeight || innerHeight; R.setPixelRatio(Math.min(devicePixelRatio || 1, 2)); R.setSize(W, H, false); cam.aspect = W / H; cam.fov = W / H < 0.62 ? 54 : 46; cam.updateProjectionMatrix(); }
-  addEventListener('resize', resize); resize(); setTimeout(resize, 700); // the first measurement can come too early
+  addEventListener('resize', resize); resize(); if (window.ResizeObserver) new ResizeObserver(resize).observe(canvas); // an iPhone home screen app can grow just after it opens
   const v3 = new T.Vector3(), ray = new T.Raycaster();
   function project(x, z, up = 0) { v3.set(x, top(x, z) + up, z).project(cam); return { x: (v3.x + 1) / 2 * W, y: (1 - v3.y) / 2 * H, on: v3.z < 1 }; }
   function pick(sx, sy) { // march the ray to the ground
