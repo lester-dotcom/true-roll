@@ -97,7 +97,7 @@
   const best = () => P.best || (P.best = TR.solve(P.green, P.x, P.z));
   const scored = () => ['daily', 'nine', 'tour', 'career', 'duel'].includes(mode), counted = () => scored() || mode === 'bowl' || mode === 'press'; // counted: a score is kept, so looks are limited
 
-  function show(o) { for (const id of ['readBar', 'puttBar', 'result', 'gauge', 'aimText', 'feel']) $(id).toggleAttribute('hidden', !o.includes(id)); } // the gauge is an SVG, which has no hidden property
+  function show(o) { for (const id of ['readBar', 'puttBar', 'result', 'gauge', 'aimText', 'feel', 'cancel']) $(id).toggleAttribute('hidden', !o.includes(id)); } // the gauge is an SVG, which has no hidden property
   function say(t) { $('note').textContent = t || ''; }
   function sign() {
     const h = P.green.hole, D = Math.hypot(h.x - B.x, h.z - B.z);
@@ -134,7 +134,7 @@
 
   // Aiming and stroking are separate steps, so each has the whole screen and one can never be taken for the other.
   function enterPutt(to = 'aim') {
-    phase = 'putt'; aiming = to === 'aim'; hold = 0; stroke = null; g0 = null; drawGrid(aiming); SCENE.feet(null); fx = null;
+    phase = 'putt'; aiming = to === 'aim'; hold = 0; stroke = null; SCENE.dim(false); g0 = null; drawGrid(aiming); SCENE.feet(null); fx = null;
     show(!aiming ? ['puttBar', 'gauge', 'aimText'] : ['puttBar', 'aimText']); $('toStroke').hidden = $('aimMore').hidden = !aiming; $('toAim').hidden = aiming;
     say(aiming ? 'Drag anywhere to aim, then set your line.' : S.stroke === 'true' ? 'Line set. Draw back anywhere, then stroke up through the ball.' : 'Line set. Pull back anywhere and let go.'); aimAt(aim); gauge();
   }
@@ -179,12 +179,25 @@
     if (cur > 2) { const y = cur * k; s += `<path d="M40 0V${y}" stroke="#c8202b" stroke-width="6"/><circle cx="40" cy="${y}" r="8" fill="#fff" stroke="#c8202b" stroke-width="4"/>` + text(-42, y + 11, `${pct(cur)}%`, 38) + text(-42, y + 30, ftText(rolls(cur) * FT), 20); }
     $('gauge').innerHTML = s;
   }
-  function beginStroke(x, y, t) { stroke = { x0: x, y0: y, pull: 0, top: 0, topX: x, fwd: false, y, half: 0, prev: [0, t], k: scale() }; wake(); $('aimText').hidden = true; }
+  // Drawing back brings up a cancel spot, well to one side of the finger and below where it started, so a normal stroke never meets it and the way there never passes the ball.
+  // Letting go on it cancels. So does letting go back at the ball, or, for back and through, letting go anywhere before the ball is struck.
+  const SPOT = 38, SHOWN = 25; // its reach in pixels, and the backswing that brings it up
+  function cancelSpot(s) {
+    const [w, h] = SCENE.size(), el = $('cancel'); s.cx = s.x0 < 130 ? Math.min(w - 90, s.x0 + 190) : Math.max(42, s.x0 - 200); s.cy = Math.max(s.y0 + 45, Math.min(s.y0 + 110, h - 74));
+    el.style.left = s.cx + 'px'; el.style.top = s.cy + 'px'; el.className = ''; el.removeAttribute('hidden'); s.spot = true; if ($('note').textContent.startsWith('Cancelled')) say('');
+  }
+  function offer(s, on) { // on: letting go now would cancel
+    if (!!s.off === on) return; s.off = on; SCENE.dim(on); $('cancel').className = on ? 'on' : ''; say(on ? 'Let go to cancel' : ''); if (on) { cue(0); if (navigator.vibrate) navigator.vibrate(12); }
+  }
+  function beginStroke(x, y, t, id) { stroke = { id, x0: x, y0: y, pull: 0, top: 0, topX: x, fwd: false, y, half: 0, prev: [0, t], k: scale() }; wake(); $('aimText').hidden = true; }
   function moveStroke(x, y, t) {
-    const s = stroke, d = Math.max(0, (y - s.y0) * s.k), was = s.prev;
+    const s = stroke, d = Math.max(0, (y - s.y0) * s.k), was = s.prev; s.far = Math.max(s.far || 0, d); if (!s.spot && d > SHOWN) cancelSpot(s);
+    if (s.spot && Math.hypot(x - s.cx, y - s.cy) < SPOT) { s.over = true; s.pull = d; s.prev = [d, t]; SCENE.setPutter(B, aim, d * 0.0028, true); offer(s, true); gauge(); return; }
+    if (s.over) { s.over = s.fwd = false; s.top = d; s.topX = x; s.half = 0; s.prev = [d, t]; offer(s, false); return; } // slid off again: carry on from here
     if (!s.fwd) { if (d >= s.top) { s.top = d; s.topX = x; } else if (s.top - d > 7) { s.fwd = true; s.low = d; s.half = 0; } }
     else { if (d < s.low) s.low = d; else if (d - s.low > 9) { s.fwd = false; s.top = d; s.topX = x; } } // went back again: a new backswing
     s.pull = d; SCENE.setPutter(B, aim, d * 0.0028, true); cue(S.stroke === 'true' ? s.top : d); // back and through is struck at the top of the backswing, so the colour stays with it
+    if (S.stroke !== 'true') offer(s, s.far > SHOWN && d <= 9);
     if (S.stroke === 'true' && s.fwd) {
       const cross = lv => was[0] > lv && d <= lv ? was[1] + (t - was[1]) * (was[0] - lv) / (was[0] - d) : 0;
       if (!s.half) s.half = cross(s.top / 2);
@@ -198,11 +211,11 @@
     }
     s.prev = [d, t]; gauge();
   }
-  function endStroke() {
+  function endStroke(stop) { // stop: the phone took the touch away, so never hit the ball
     if (!stroke) return; const s = stroke;
-    if (S.stroke !== 'true' && s.pull > 9) { putt(s.pull, 1, 0); return; }
-    if (S.stroke === 'true' && s.top > 25) say('Stepped off. Draw back, then stroke up through the ball without letting go.');
-    stroke = null; SCENE.setPutter(B, aim, 0, true); cue(0); $('aimText').hidden = false; gauge();
+    if (S.stroke !== 'true' && s.pull > 9 && !s.over && !stop) { putt(s.pull, 1, 0); return; }
+    if (s.far > SHOWN) say(s.over || s.off || stop ? 'Cancelled. Your line is still set.' : 'Cancelled. To putt, stroke up through the ball without letting go.');
+    stroke = null; SCENE.dim(false); $('cancel').setAttribute('hidden', ''); SCENE.setPutter(B, aim, 0, true); cue(0); $('aimText').hidden = false; gauge();
   }
   function putt(pull, tempo, face) {
     let v0 = Math.min(8.2, pull * PACE) * tempo, a = aim + face; if (mode === 'duel') { a = Math.round(a * 1e5) / 1e5; v0 = near4(v0); (set.putts[set.i] = set.putts[set.i] || []).push([P.x, P.z, a, v0]); } lastPull = pull; stroke = null; phase = 'roll'; show([]); say(''); SCENE.aimR.visible = false; SCENE.pin(false);
@@ -728,7 +741,7 @@
     () => ['Pick your line', pic(`${holePic(250, 62)}<path d="M50 112L236 26" stroke="#fff" stroke-width="3" stroke-dasharray="7 6"/><path id="gc" d="M50 112C140 68 226 26 250 60" fill="none" stroke="#ffd23e" stroke-width="4"/><circle r="8" fill="#fff"><animateMotion dur="3s" repeatCount="indefinite" calcMode="spline" keyTimes="0;.75;1" keyPoints="0;1;1" keySplines=".2 .6 .5 1;0 0 1 1" path="M50 112C140 68 226 26 250 60"/></circle><text x="150" y="40" text-anchor="end">Aim here</text>`, 'A ball starts along a straight line to the high side and curves down into the hole'),
       '<p>Take your stance, drag anywhere to aim, then tap <b>Set the line</b>.</p><p>You choose where the ball <b>starts</b>, not where it finishes. If the green slopes, aim to the high side and let it curl back.</p>'],
     () => { const t = S.stroke === 'true'; return [t ? 'Back and through' : 'Pull and release', pic(`<circle cx="160" cy="46" r="8" fill="#fff"/><g>${putterPic(160, 58)}<circle cx="160" cy="84" r="11" fill="#fff" opacity=".55"/><animateTransform attributeName="transform" type="translate" dur="2.4s" repeatCount="indefinite" keyTimes="0;.15;.6;.72;1" values="0 0;0 0;0 42;0 -4;0 -4" calcMode="spline" keySplines="0 0 1 1;.4 0 .6 1;.5 0 .9 .6;0 0 1 1"/></g>`, 'A putter drawn straight back, then through the ball'),
-      t ? '<p>Put a finger anywhere, draw back, then stroke up through the ball in one smooth move.</p><ul><li><b>Slow into the ball</b> and it comes up short.</li><li><b>Jab at it</b> and it runs on.</li><li><b>Swing across it</b> and you push or pull it.</li></ul>' : '<p>Pull back from anywhere on the screen and let go. How far you pull sets the pace. For more feel, switch the stroke to back and through on the menu.</p>']; },
+      t ? '<p>Put a finger anywhere, draw back, then stroke up through the ball in one smooth move.</p><ul><li><b>Slow into the ball</b> and it comes up short.</li><li><b>Jab at it</b> and it runs on.</li><li><b>Swing across it</b> and you push or pull it.</li></ul><p><b>Changed your mind?</b> Let go before you reach the ball, or slide onto the ✕ and let go. It does not count as a putt.</p>' : '<p>Pull back from anywhere on the screen and let go. How far you pull sets the pace. For more feel, switch the stroke to back and through on the menu.</p><p><b>Changed your mind?</b> Slide back up to the ball, or onto the ✕, and let go. It does not count as a putt.</p>']; },
     () => ['How far back?', `<div class="try"><div class="tryt"><b id="tryP"></b><span>backswing</span><b id="tryF"></b><span>of roll</span></div><div class="lane"><i id="tryB"></i></div><div class="chips cues">${CUES.map((c, i) => `<button data-t="${i * 25 + 25}" style="--c:${c}">${i * 25 + 25}%</button>`).join('')}</div></div>`,
       `<p><b>Tap the buttons above</b> to see how far each one goes on a flat, speed ${STANDARD} green.</p><p>Like real putting, power is not an even scale. Going a bit further back sends the ball a lot further.</p><p>As you draw back, the putter flashes and turns that colour when you reach each point.</p>`],
     () => ['Allow for the green', `<div class="spd">${[7, 10, 13].map(sp => { const f = TR.flatRoll(sp, back(20) / 100 * FULL * PACE) / FT; return `<div><span>Speed ${sp}</span><i style="width:${f * 2.1}%"></i><b>${Math.round(f)} ft</b></div>`; }).join('')}</div>`,
@@ -785,25 +798,28 @@
   const pts = new Map();
   view.addEventListener('pointerdown', e => {
     wake(); try { view.setPointerCapture(e.pointerId); } catch (x) { /* synthetic pointer */ } pts.set(e.pointerId, [e.clientX, e.clientY]);
-    if (phase === 'putt' && pts.size === 1) { if (aiming) g0 = { t: 'aim', x: e.clientX }; else beginStroke(e.clientX, e.clientY, e.timeStamp); }
+    if (phase === 'putt' && pts.size === 1) { if (aiming) g0 = { t: 'aim', x: e.clientX, id: e.pointerId }; else beginStroke(e.clientX, e.clientY, e.timeStamp, e.pointerId); }
     else if ((phase === 'read' || phase === 'line') && orbit) g0 = { t: 'orbit', x: e.clientX, y: e.clientY, moved: 0, pin: pts.size > 1 ? gap() : 0 };
   });
   const gap = () => { const [a, b] = [...pts.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
   view.addEventListener('pointermove', e => {
     if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, [e.clientX, e.clientY]);
-    if (stroke) { const l = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const c of l.length ? l : [e]) if (stroke) moveStroke(c.clientX, c.clientY, c.timeStamp); return; }
+    if (stroke) { if (e.pointerId !== stroke.id) return; const l = e.getCoalescedEvents ? e.getCoalescedEvents() : []; for (const c of l.length ? l : [e]) if (stroke) moveStroke(c.clientX, c.clientY, c.timeStamp); return; }
     if (!g0) return;
-    if (g0.t === 'aim') { aimAt(aim - (e.clientX - g0.x) * AIM * (table.balls.length ? 0.6 : 1)); g0.x = e.clientX; }
+    if (g0.t === 'aim') { if (e.pointerId !== g0.id) return; aimAt(aim - (e.clientX - g0.x) * AIM * (table.balls.length ? 0.6 : 1)); g0.x = e.clientX; }
     else if (pts.size > 1) { const k = gap(); if (g0.pin) orbit.d = clamp(orbit.d * g0.pin / k, 1.4, 24); g0.pin = k; g0.moved = 99; }
     else { const dx = e.clientX - g0.x, dy = e.clientY - g0.y; g0.moved += Math.abs(dx) + Math.abs(dy); if (g0.moved > 7) { orbit.a -= dx * 0.006; orbit.h = clamp(orbit.h + dy * 0.012 * (1 + orbit.h * 0.4), 0.3, 11); for (const b of $('views').children) if (b.dataset.v !== 'grid') b.setAttribute('aria-pressed', false); } g0.x = e.clientX; g0.y = e.clientY; }
   });
-  const up = e => { if (!pts.delete(e.pointerId)) return; if (stroke) endStroke(); else if (g0 && g0.t === 'orbit' && g0.moved <= 7 && phase === 'read' && e.type === 'pointerup' && !pts.size) feelAt(e.clientX, e.clientY); if (g0) { g0.pin = 0; if (pts.size) [g0.x, g0.y] = [...pts.values()][0]; else g0 = null; } };
+  const up = e => { if (!pts.delete(e.pointerId)) return; if (stroke) { if (e.pointerId === stroke.id) endStroke(e.type !== 'pointerup'); } else if (g0 && g0.t === 'orbit' && g0.moved <= 7 && phase === 'read' && e.type === 'pointerup' && !pts.size) feelAt(e.clientX, e.clientY); if (g0) { g0.pin = 0; if (pts.size) [g0.id, [g0.x, g0.y]] = [...pts][0]; else g0 = null; } };
   view.addEventListener('pointerup', up); view.addEventListener('pointercancel', up);
+  // Leaving the app or losing the window part way through a stroke cancels it too.
+  const dropStroke = () => { pts.clear(); g0 = null; if (hold) { hold = 0; SCENE.setPutter(B, aim, 0, true); cue(0); gauge(); } endStroke(true); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) dropStroke(); }); addEventListener('blur', dropStroke);
   view.addEventListener('wheel', e => { if ((phase === 'read' || phase === 'line') && orbit) orbit.d = clamp(orbit.d * (1 + e.deltaY * 0.001), 1.4, 24); }, { passive: true });
   addEventListener('keydown', e => {
     if (!$('sheet').hidden) { if (e.key === 'Escape' && mode !== 'daily' && mode !== 'nine') closeSheet(); return; } if (phase !== 'putt' || e.target.tagName === 'BUTTON' && e.key === ' ') return;
     if (aiming && e.key === 'Enter' && e.target.tagName !== 'BUTTON') { enterPutt('stroke'); return; }
-    if (!aiming && e.key === 'Escape') { enterPutt(); return; }
+    if (!aiming && e.key === 'Escape') { if (hold || stroke) { dropStroke(); say('Cancelled. Your line is still set.'); } else enterPutt(); return; }
     if (aiming && e.key === 'ArrowLeft') aimAt(aim + (e.shiftKey ? 0.02 : 0.003)); if (aiming && e.key === 'ArrowRight') aimAt(aim - (e.shiftKey ? 0.02 : 0.003));
     if (e.key === ' ' && !aiming && !hold && !stroke) { e.preventDefault(); wake(); hold = 1; } });
   addEventListener('keyup', e => { if (e.key === ' ' && hold) { const p = hold; hold = 0; if (phase === 'putt' && p > 9) putt(p, 1, 0); } });

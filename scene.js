@@ -363,6 +363,7 @@ const SCENE = (() => {
     metal = p[0]; steel.color.set(p[0]); if (!cueCol) head.color.set(p[0]); for (const w of wings) w.visible = !!p[1];
     rainbow = trail === 'rainbow'; if (!rainbow) traceR.material.uniforms.c.value.copy(col(trail));
   }
+  function dim(on) { for (const m of [steel, head]) { m.transparent = on; m.opacity = on ? 0.35 : 1; m.needsUpdate = true; } } // letting go now would cancel the putt
   let cueCol = null, flash = 0; // flash: 1 as the colour changes, fading to 0
   function cue(c = null) { // a colour for the putter head, or none for plain steel
     if (c === cueCol) return; flash = c ? 1 : 0; cueCol = c;
@@ -398,5 +399,5 @@ const SCENE = (() => {
     if (!still) poolT.offset.x = t * 0.03 % 1; ripple = Math.min(1, ripple + dt * 1.3); ring.visible = ripple < 1; ring.scale.setScalar(0.03 + ripple * 0.22); ring.material.opacity = 1 - ripple;
     R.render(scene, cam);
   }
-  return { cam, load, render, placeBall, lineBall, pin, setPutter, cue, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, potR, ghostR, ghost, look, setTable, drawTable, splash, size: () => [W, H] };
+  return { cam, load, render, placeBall, lineBall, pin, setPutter, cue, dim, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, potR, ghostR, ghost, look, setTable, drawTable, splash, size: () => [W, H] };
 })();
