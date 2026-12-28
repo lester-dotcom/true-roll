@@ -10,7 +10,7 @@
   const AIM = 0.0009;       // radians of aim for each pixel dragged
 
   /* ---------- saved on this device ---------- */
-  const KEY = 'trueroll1', S = { name: '', grp: '', uid: '', queue: [], sent: 0, level: 'normal', bests: {}, bowls: {}, bowl: null, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, tour: null, car: null, duels: [], press: { best: {}, run: null }, look: { ball: 'white', putter: 'steel', trail: 'chalk' }, owned: {}, fresh: [], topStreak: 0, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, putts: [], firsts: [], course: 0, prac: { ft: 10, sp: 0, c: 0 } };
+  const KEY = 'trueroll1', S = { name: '', grp: '', uid: '', queue: [], sent: 0, level: 'normal', bests: {}, bowls: {}, bowl: null, stroke: 'true', sound: 1, seen: 0, daily: null, streak: 0, lastDone: 0, nine: null, tour: null, car: null, duels: [], press: { best: {}, run: null }, look: {}, owned: {}, fresh: [], ach: null, got: {}, gotNew: [], topStreak: 0, best: null, tricks: {}, st: { holes: 0, one: 0, sg: 0 }, putts: [], firsts: [], course: 0, prac: { ft: 10, sp: 0, c: 0 } };
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { /* no storage: play without saving */ }
   if (S.best != null) { S.bests.normal = S.best; S.best = null; } // scores from before there were levels
   if (S.prac.c == null) { S.prac.c = 0; S.prac.sp = 0; } // practice saved before there were courses
@@ -230,7 +230,7 @@
       const dx = B.x - P.x, dz = B.z - P.z, along = dx * track.dirX + dz * track.dirZ, d = Math.hypot(B.x - h.x, B.z - h.z);
       if (d < track.min) { track.min = d; track.side = dx * track.dirZ - dz * track.dirX; } if (along > P.D - 0.03) track.through = 1;
       if (++trackN % 6 === 0 && (B.st === 'roll' || B.st === 'air')) track.path.push([B.x, B.z]);
-      if (B.st === 'cup' && B.y < -0.01 && !track.cup) { track.cup = 1; sCup(); }
+      if (B.lip) track.lipped = 1; if (B.st === 'cup' && B.y < -0.01 && !track.cup) { track.cup = 1; sCup(); }
       if (B.hit) { if (B.st === 'roll' || B.st === 'air' || B.lip) sKnock(B.hit); B.hit = 0; track.path.push([B.x, B.z]); }
       if (B.wet && !track.wet) { track.wet = 1; sSplash(); SCENE.splash(B); }
       for (const o of table.balls) { if (o.hit) { sKnock(o.hit); o.hit = 0; } if (o.st === 'cup' && o.y < -0.01 && !o.heard) { o.heard = 1; sCup(); } }
@@ -246,7 +246,7 @@
   const KEEP = 1000, RECENT = 100, BANDS = [[0, 3, 'Under 3 ft'], [3, 6, '3 to 6 ft'], [6, 10, '6 to 10 ft'], [10, 15, '10 to 15 ft'], [15, 25, '15 to 25 ft'], [25, 999, 'Over 25 ft']];
   function record(inHole, left) {
     let side = 0, brk = 0; if (!inHole && Math.abs(track.side) > TR.HOLE_R * 0.6 && track.min > 0.03) { side = Math.sign(track.side); const b = best(); if (b && Math.abs(Math.tan(b.off || 0) * P.D) > 0.06) brk = side === Math.sign(b.off) ? 1 : -1; }
-    S.putts.push([Math.round(P.ft * 10) / 10, +inHole, +!!track.through, side, brk, inHole ? 0 : Math.round(left / FT * 10) / 10]); S.putts = S.putts.slice(-KEEP);
+    S.putts.push([Math.round(P.ft * 10) / 10, +inHole, +!!track.through, side, brk, inHole ? 0 : Math.round(left / FT * 10) / 10]); S.putts = S.putts.slice(-KEEP); tally(P.ft, inHole);
   }
   const share = (n, of) => of ? Math.round(n / of * 100) : 0;
   function tipFor(p) { // the one thing most worth working on
@@ -302,7 +302,7 @@
       if (set.n === 1) set.near[set.i] = inHole ? 0 : Math.round(left / FT * 10) / 10; // splits ties on the leaderboard
       let done = inHole; if (!inHole && left < 0.32) { set.n++; done = true; text += ' Tapped in.'; }
       if (done) {
-        set.scores[set.i] = set.n; S.firsts.push(set.n); S.firsts = S.firsts.slice(-KEEP); S.st.holes++; if (set.n === 1) S.st.one++; const ft = set.list[set.i].feet; S.st.sg += TR.tourAverage(ft) - set.n;
+        set.scores[set.i] = set.n; S.firsts.push(set.n); S.firsts = S.firsts.slice(-KEEP); S.st.holes++; if (set.n === 1) S.st.one++; greenDone(); const ft = set.list[set.i].feet; S.st.sg += TR.tourAverage(ft) - set.n;
         text = `${text} ${set.n === 1 ? 'One putt' : set.n + ' putts'} from ${ft} ft. ${mode === 'career' ? standing(set.i + 1) : mode === 'duel' && duelOf().foe ? duelLine(set.i + 1) : `A tour pro averages ${TR.tourAverage(ft).toFixed(2)}.`}`; set.cur = null; set.done = set.i + 1; persist();
         acts.push([set.i + 1 < set.list.length ? 'Next green' : 'See your card', () => nextHole(), 1], ['Show the line', showLine]);
       } else { set.cur = [B.x, B.z]; persist(); acts.push([`Putt again from ${ftText(left)}`, () => { const g = P.green; setPutt(g, B.x, B.z); }, 1]); }
@@ -320,7 +320,7 @@
   const t0 = t => ({ aim0: t.base === t.toHole ? undefined : t.base, limit: t.limit, best: t.best, name: t.name, tip: t.tip });
   function samePutt() { const a = aim; setPutt(P.green, P.x, P.z, t0(P)); aim = a; }
   function result(title, text, note, acts, good) {
-    $('result').innerHTML = `<h2 class="${good ? 'in' : ''}">${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}${note ? `<p>${esc(note)}</p>` : ''}<div class="acts"></div>`;
+    $('result').innerHTML = `<h2 class="${good ? 'in' : ''}">${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ''}${note ? `<p>${esc(note)}</p>` : ''}${award().map(([name, text, gear]) => `<p class="ach">${MEDAL}<span><b>${name}</b>${text}${gear ? `. New gear: ${gear}` : ''}</span></p>`).slice(0, 2).join('')}<div class="acts"></div>`;
     buttons($('result').querySelector('.acts'), acts); show(['result']); say('');
   }
   function buttons(el, acts) { for (const [t, f, main] of acts) { const b = document.createElement('button'); b.textContent = t; if (main) b.className = 'go'; b.onclick = f; el.append(b); } }
@@ -432,7 +432,7 @@
   const tourEntry = (key, x, round) => ({ k: tourKey(key), r: round, s: x.scores.slice(), m: sum(x.scores.map((_, i) => x.near[i] ?? 199)) });
   function tourCard() {
     const t = S.tour, x = t.r[set.round - 1], tot = sum(set.scores), all = tourSum(t), ones = set.scores.filter(v => v === 1).length;
-    if (set.round >= 2 && tourCut(t)) S.cuts = 1; if (!x.sent) { x.sent = 1; S.queue.push(tourEntry(set.key, x, set.round)); save(); }
+    if (set.round >= 2 && tourCut(t)) S.cuts = 1; S.ach.week = Math.max(S.ach.week, S.cuts ? 2 : 1, !tourNext(t) && all < 0 ? 3 : 0); if (!x.sent) { x.sent = 1; S.queue.push(tourEntry(set.key, x, set.round)); save(); }
     const name = TR.COURSES[set.course].name, text = `True Roll weekend tournament, ${name}\nRound ${set.round}: ${set.scores.join(' ')} = ${par(tot - PAR)}${set.round > 1 ? `\n${par(all)} after ${set.round} rounds` : ''}`;
     sheet(`<h2>Round ${set.round}, ${name}</h2><div class="big"><div><b>${par(tot - PAR)}</b>${tot} putts</div>${set.round > 1 ? `<div><b>${par(all)}</b>after ${set.round} rounds</div>` : ''}<div><b>${ones}</b>one putt${ones === 1 ? '' : 's'}</div></div>
       <table class="sc"><tr>${set.list.map(s => `<th>${s.feet} ft</th>`).join('')}</tr><tr>${set.scores.map(s => `<td class="${s === 1 ? 'one' : ''}">${s}</td>`).join('')}</tr></table><p>${tourLine(t)}</p><div id="lb"></div><div class="acts"></div>`,
@@ -614,50 +614,149 @@
     if (!calm) el.style.opacity = Math.min(0.8, 0.3 + set.n * 0.03) * Math.exp(-beat * 4);
   }
 
+  /* ---------- achievements ---------- */
+  // Counted from putts in scored rounds and pressure putts, like the stats. Practice and trick shots have their own stars, so repeating one putt cannot farm these.
+  const starCount = () => sum(Object.values(S.tricks)), topPress = () => Math.max(0, ...Object.values(S.press.best)), MEDAL = '<svg class="medal" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 1h4l2 7H9zM17 1h-4l-2 7h4z" fill="#c8202b"/><circle cx="12" cy="15" r="7.5" fill="#e0b23c"/><path d="M12 10.5l1.4 2.9 3.1.4-2.3 2.2.6 3.1-2.8-1.5-2.8 1.5.6-3.1-2.3-2.2 3.1-.4z" fill="#fff"/></svg>';
+  function tally(ft, holed) { // every counted putt
+    const a = S.ach; if (ft < 6) { a.safe = holed ? a.safe + 1 : 0; a.topSafe = Math.max(a.topSafe, a.safe); } if (!holed) return;
+    a.putts++; a.feet += ft; a.long = Math.max(a.long, ft); if (ft >= 20) a.bombs++; if (!track) return; if (track.lipped) a.lips++;
+    const p = track.path, h = P.green.hole, dx = h.x - P.x, dz = h.z - P.z, l = Math.hypot(dx, dz) || 1; let w = 0; for (const q of p) w = Math.max(w, Math.abs((q[0] - P.x) * dz - (q[1] - P.z) * dx) / l); a.bend = Math.max(a.bend, w / (2 * TR.HOLE_R));
+  }
+  function greenRun(n) { const a = S.ach; a.run = n === 1 ? a.run + 1 : 0; a.topRun = Math.max(a.topRun, a.run); a.tidy = n < 3 ? a.tidy + 1 : 0; a.topTidy = Math.max(a.topTidy, a.tidy); }
+  function greenDone() { // every green finished in a scored round
+    const a = S.ach; greenRun(set.n); if (set.level === 'pro') a.pro++; if (set.list.length === 9 && set.i === 8) { a.courses[set.course || 0] = 1; const t = sum(set.scores); if (!a.nine || t < a.nine) a.nine = t; }
+  }
+  if (!S.ach) { // the first time: count what is already saved
+    S.ach = { putts: 0, feet: 0, long: 0, bombs: 0, safe: 0, topSafe: 0, run: 0, topRun: 0, tidy: 0, topTidy: 0, pro: 0, nine: 0, bend: 0, lips: 0, week: S.cuts ? 2 : 0, courses: {} };
+    for (const p of S.putts) tally(p[0], p[1]); for (const n of S.firsts) greenRun(n); S.ach.putts = Math.max(S.ach.putts, S.st.holes);
+    for (const [k, v] of Object.entries(S.bests)) { S.ach.courses[+(k.match(/\d+$/) || [0])[0]] = 1; S.ach.nine = Math.min(S.ach.nine || 99, v); }
+    for (const x of S.tour ? S.tour.r : []) if (x && x.done >= 9) { S.ach.week = Math.max(S.ach.week, 1); S.ach.courses[TR.tourCourse(S.tour.key)] = 1; }
+  }
+  // Each has a name, the tiers, how far you are, and the words for a tier. New tiers may be added at the end of a list, but never move the ones there: got keeps how many you have.
+  const big = n => n.toLocaleString('en-GB'), A = S.ach, FEATS = {
+    putts: ['Rattle it in', [25, 100, 250, 500, 1000], () => A.putts, n => `Hole ${big(n)} putts`],
+    feet: ['The long haul', [250, 1000, 2500, 5280, 10560], () => Math.floor(A.feet), n => n === 5280 ? 'Hole a mile of putts, 5,280 ft' : n === 10560 ? 'Hole two miles of putts, 10,560 ft' : `Hole ${big(n)} ft of putts in total`],
+    long: ['From downtown', [20, 30, 40, 50, 60], () => Math.floor(A.long), n => `Hole one from ${n} ft or more`],
+    bombs: ['Bomber', [5, 25, 100], () => A.bombs, n => `Hole ${n} putts from 20 ft or more`],
+    bend: ['Round the bend', [3, 6, 10], () => Math.floor(A.bend), n => `Hole one that swings ${n} cups wide`],
+    lips: ['Round the houses', [1, 10], () => A.lips, n => n === 1 ? 'Hole one off the lip' : `Hole ${n} off the lip`],
+    run: ['On a roll', [3, 5, 7, 9], () => A.topRun, n => `One putt ${n} greens in a row`],
+    safe: ['Safe hands', [10, 25, 50], () => A.topSafe, n => `Hole ${n} in a row from inside 6 ft`],
+    tidy: ['Tidy', [18, 36, 90], () => A.topTidy, n => `Play ${n} greens in a row without a three putt`],
+    nine: ['Going low', [17, 15, 13], () => A.nine, n => `Finish nine greens in ${n} putts or fewer`, 1],
+    press: ['Ice cold', [3, 5, 8, 10, 15], topPress, n => `Hole ${n} pressure putts in a row`],
+    greens: ['Regular', [30, 60, 200, 500], () => S.st.holes, n => `Play ${n} greens`],
+    days: ['Every day', [3, 7, 30], () => S.topStreak, n => `Play Today's five ${n} days running`],
+    pro: ['No help needed', [9, 45, 90], () => A.pro, n => `Play ${n} greens on Pro`],
+    courses: ['Well travelled', [3, 6], () => Object.keys(A.courses).length, n => n === 6 ? 'Finish nine greens on all six courses' : `Finish nine greens on ${n} courses`],
+    stars: ['Show off', [10, 15, 40, 80, 126], starCount, n => `Earn ${n} trick shot stars`],
+    bowl: ['Pin splitter', [75, 100, 125, 150], () => Math.max(0, ...Object.values(S.bowls)), n => n === 150 ? 'Bowl a perfect 150' : `Score ${n} at bowling`],
+    wins: ['Trophy cabinet', [1, 5, 15], () => S.car ? S.car.wins : 0, n => n === 1 ? 'Win a career event' : `Win ${n} career events`],
+    tour: ['Moving up', [1, 2, 3, 4], () => S.car ? S.car.titles ? 4 : S.car.tour : 0, n => ['Reach the County tour', 'Reach the National tour', 'Reach the World tour', 'Become world champion'][n - 1]],
+    week: ['Weekend warrior', [1, 2, 3], () => Math.max(A.week, S.cuts ? 2 : 0), n => ['Finish a tournament round', 'Make a tournament cut', 'Finish a tournament under par'][n - 1]],
+    duel: ['Bragging rights', [1, 5, 20], () => sum(S.duels.map(beaten)), n => n === 1 ? 'Win a head to head' : `Win ${n} head to heads`]
+  };
+  const FEAT_IDS = Object.keys(FEATS), tiersOf = f => { const [, need, at, , low] = FEATS[f], v = at(); return need.filter(n => low ? v && v <= n : v >= n).length; };
+  const featCount = () => sum(FEAT_IDS.map(f => S.got[f] || 0)), featTotal = sum(FEAT_IDS.map(f => FEATS[f][1].length));
+  function award() { // anything newly reached: [name, what it was for, gear it earned]
+    const out = []; let any = false; for (const f of FEAT_IDS) { const was = S.got[f] || 0, is = tiersOf(f); if (is <= was) continue; any = true; S.got[f] = is; if (!S.gotNew.includes(f)) S.gotNew.push(f); const gear = []; for (let t = was; t < is; t++) for (const [k, x] of gearFor(f, t)) if (!S.owned[itemKey(k, x[0])]) { S.owned[itemKey(k, x[0])] = 1; S.fresh.push(itemKey(k, x[0])); gear.push(gearName(k, x)); } out.push([FEATS[f][0], FEATS[f][3](FEATS[f][1][is - 1]), gear.join(' and ')]); }
+    if (any) save(); return out;
+  }
+  function featSheet() {
+    award(); const fresh = S.gotNew.slice(); S.gotNew = []; save();
+    const row = f => { const [name, need, at, words, low] = FEATS[f], n = S.got[f] || 0, all = n >= need.length, v = at(), next = need[n], gear = all ? [] : gearFor(f, n), w = all ? 100 : low ? v ? Math.min(100, next / v * 100) : 0 : Math.min(100, v / next * 100);
+      return `<div class="ft ${n ? 'on' : ''}"><div class="fm">${MEDAL}<b>${n}/${need.length}</b></div><div><b>${name}${fresh.includes(f) ? '<u>New</u>' : ''}</b><span>${words(all ? need[need.length - 1] : next)}</span><div class="mk"><i style="width:${w}%"></i></div><small>${all ? 'All done' : `${low ? v ? `Best ${v}` : 'Not yet played' : `${big(v)} of ${big(next)}`}${gear.length ? `. Earns: ${gear.map(([k, x]) => gearName(k, x)).join(' and ')}` : ''}`}</small></div></div>`; };
+    const order = FEAT_IDS.slice().sort((a, b) => fresh.includes(b) - fresh.includes(a));
+    sheet(`<h2>Achievements</h2><p>${featCount()} of ${featTotal} earned. Putts count in scored rounds and pressure putts, not in practice or trick shots.</p>${order.map(row).join('')}<div class="acts"></div>`, [['Close', () => { closeSheet(); menu(); }, 1], ['Locker', locker]]);
+  }
+
   /* ---------- the locker ---------- */
-  // Looks only. Each item: id, name, look (see SCENE.look), how to earn it, and [how far you are, how far you need]. Once earned it is yours, even if a streak ends.
-  const starCount = () => sum(Object.values(S.tricks)), topPress = () => Math.max(0, ...Object.values(S.press.best)), carWins = () => S.car ? S.car.wins : 0;
+  // Looks only. Each item: id, name, look (see SCENE.look), then the achievement and tier (from 0) that earns it. Once earned it is yours. Never rename an id: they are saved.
   const LOCKER = {
+    putter: ['Putters', [
+      ['steel', 'Steel blade', [0x9aa4aa, 'blade']],
+      ['wide', 'Wide blade', [0x9aa4aa, 'wide'], 'long', 0],
+      ['spider', 'Tarantula', [0xa8322c, 'spider', 0x1b1f23], 'putts', 1],
+      ['mallet', 'Half mallet', [0x9aa4aa, 'half', 0x6d767c], 'wins', 0],
+      ['fang', 'Fang', [0xb4bcc0, 'fang', 0x2b3136], 'long', 1],
+      ['twin', 'Twin disc', [0x8b959b, 'twin'], 'feet', 1],
+      ['widow', 'Black widow', [0x23282c, 'spider', 0xb3202a, 0x23282c], 'bombs', 1],
+      ['arrow', 'Arrowhead', [0xdfe4e6, 'arrow', 0x1f5fbf], 'press', 2],
+      ['halo', 'Halo', [0x59646b, 'halo'], 'run', 1],
+      ['centre', 'Brass centre shaft', [0xa8842f, 'centre'], 'nine', 1],
+      ['copper', 'Copper blade', [0x8a5638, 'blade', 0, 0x8a5638], 'days', 1],
+      ['black', 'Blackout', [0x23282c, 'wide', 0, 0x23282c], 'stars', 2],
+      ['green', 'Racing green', [0x1f5a3a, 'half', 0xd9c88a], 'duel', 0],
+      ['gold', 'Gold fang', [0xa8842f, 'fang', 0x5c430d], 'tour', 1],
+      ['hickory', 'Hickory', [0x5b6166, 'iron', 0, 0x8a5a30], 'courses', 1],
+      ['croquet', 'Croquet mallet', [0xb98a52, 'croquet', 0xc8202b, 0xb98a52], 'stars', 3]
+    ]],
     ball: ['Balls', [
       ['white', 'White', ['#fff', '#e2e5e8', '#c8202b', '#12331f']],
-      ['yellow', 'Yellow', ['#ffe03a', '#ecc81f', '#12331f', '#12331f'], '15 trick shot stars', () => [starCount(), 15]],
-      ['orange', 'Orange', ['#ff8a2b', '#ee7615', '#fff', '#fff'], '30 greens played', () => [S.st.holes, 30]],
-      ['sky', 'Sky blue', ['#7cc8f5', '#62b5e6', '#fff', '#12331f'], 'A 3 day streak', () => [S.topStreak, 3]],
-      ['pink', 'Pink', ['#ff8fc0', '#f078ae', '#fff', '#7a1746'], '5 pressure putts in a row', () => [topPress(), 5]],
-      ['night', 'Night', ['#22282e', '#343c44', '#7cc8f5', '#fff'], '100 at bowling', () => [Math.max(0, ...Object.values(S.bowls)), 100]],
-      ['lava', 'Lava', ['#2a1512', '#ff5a1f', '#ff5a1f', '#ffd23e'], 'Make a tournament cut', () => [S.cuts ? 1 : 0, 1]],
-      ['gold', 'Gold', ['#e0b23c', '#c7982a', '#fff6d8', '#5c430d'], 'Win the World tour', () => [S.car ? S.car.titles : 0, 1]]
-    ]],
-    putter: ['Putters', [
-      ['steel', 'Steel blade', [0x9aa4aa, 0]],
-      ['mallet', 'Steel mallet', [0x9aa4aa, 1], 'Win a career event', () => [carWins(), 1]],
-      ['black', 'Blackout', [0x23282c, 0], '40 trick shot stars', () => [starCount(), 40]],
-      ['copper', 'Copper', [0x8a5638, 0], 'A 7 day streak', () => [S.topStreak, 7]],
-      ['green', 'Racing green', [0x1f5a3a, 1], 'Win a head to head', () => [sum(S.duels.map(beaten)), 1]],
-      ['gold', 'Gold mallet', [0xa8842f, 1], 'Reach the National tour', () => [S.car ? S.car.tour : 0, 2]]
+      ['yellow', 'Yellow', ['#ffe03a', '#ecc81f', '#12331f', '#12331f'], 'stars', 1],
+      ['orange', 'Orange', ['#ff8a2b', '#ee7615', '#fff', '#fff'], 'greens', 0],
+      ['sky', 'Sky blue', ['#7cc8f5', '#62b5e6', '#fff', '#12331f'], 'days', 0],
+      ['pink', 'Pink', ['#ff8fc0', '#f078ae', '#fff', '#7a1746'], 'press', 1],
+      ['tennis', 'Tennis', ['#d9f04a', '#c9e035', '#fff', '#d9f04a'], 'putts', 0],
+      ['mint', 'Mint', ['#b9f5dd', '#9fe3c8', '#1f5a3a', '#1f5a3a'], 'feet', 0],
+      ['cherry', 'Cherry', ['#d3202f', '#b81525', '#fff', '#fff'], 'run', 0],
+      ['tiger', 'Tiger', ['#ff9a2e', '#1b1f23', '#1b1f23', '#fff'], 'tidy', 1],
+      ['moon', 'Moon', ['#c9ccd1', '#9a9fa6', '#c9ccd1', '#7d828a'], 'long', 2],
+      ['eight', 'Eight ball', ['#15181b', '#1d2125', '#15181b', '#fff'], 'bend', 1],
+      ['night', 'Night', ['#22282e', '#343c44', '#7cc8f5', '#fff'], 'bowl', 1],
+      ['lava', 'Lava', ['#2a1512', '#ff5a1f', '#ff5a1f', '#ffd23e'], 'week', 1],
+      ['gold', 'Gold', ['#e0b23c', '#c7982a', '#fff6d8', '#5c430d'], 'tour', 3]
     ]],
     trail: ['Trails', [
       ['chalk', 'Chalk', 0xffffff],
-      ['ice', 'Ice', 0x8fe3ff, '10 trick shot stars', () => [starCount(), 10]],
-      ['red', 'Red', 0xff5a4a, '3 pressure putts in a row', () => [topPress(), 3]],
-      ['lime', 'Lime', 0xc8ff4a, '60 greens played', () => [S.st.holes, 60]],
-      ['rainbow', 'Rainbow', 'rainbow', '10 pressure putts in a row', () => [topPress(), 10]]
+      ['ice', 'Ice', 0x8fe3ff, 'stars', 0],
+      ['red', 'Red', 0xff5a4a, 'press', 0],
+      ['pink', 'Pink', 0xff8fc0, 'safe', 0],
+      ['lime', 'Lime', 0xc8ff4a, 'greens', 1],
+      ['orange', 'Orange', 0xff9a3c, 'bowl', 2],
+      ['fire', 'Fire', 'fire', 'long', 3],
+      ['rainbow', 'Rainbow', 'rainbow', 'press', 3]
+    ]],
+    flag: ['Flags', [
+      ['red', 'Red', 0xd4212c],
+      ['white', 'White', 0xffffff, 'lips', 0],
+      ['navy', 'Navy', 0x1f3f8f, 'greens', 2],
+      ['black', 'Black', 0x1b1f23, 'pro', 0],
+      ['gold', 'Gold', 0xe0a81f, 'feet', 3],
+      ['check', 'Chequered', 'check', 'week', 2]
+    ]],
+    grip: ['Grips', [
+      ['black', 'Black', 0x1c2024],
+      ['tan', 'Tan leather', 0xa8713f, 'courses', 0],
+      ['white', 'White', 0xf2f3ee, 'pro', 1],
+      ['lime', 'Lime', 0xb6e02c, 'putts', 2],
+      ['red', 'Red', 0xc8202b, 'days', 2]
     ]]
   };
-  const itemKey = (k, id) => k + '.' + id, has = (k, x) => !x[4] || !!S.owned[itemKey(k, x[0])], kinds = Object.keys(LOCKER);
-  function dress() { const pick = k => (LOCKER[k][1].find(x => x[0] === S.look[k] && has(k, x)) || LOCKER[k][1][0])[2]; SCENE.look({ ball: pick('ball'), putter: pick('putter'), trail: pick('trail') }); }
-  function earn() { // look for anything newly earned
-    let n = 0; for (const k of kinds) for (const x of LOCKER[k][1]) if (!has(k, x)) { const [a, b] = x[4](); if (a >= b) { S.owned[itemKey(k, x[0])] = 1; S.fresh.push(itemKey(k, x[0])); n++; } } if (n) save();
+  const itemKey = (k, id) => k + '.' + id, has = (k, x) => !x[3] || !!S.owned[itemKey(k, x[0])], kinds = Object.keys(LOCKER), wearing = k => LOCKER[k][1].find(x => x[0] === S.look[k] && has(k, x)) || LOCKER[k][1][0];
+  const gearName = (k, x) => x[1] + (k === 'putter' ? /mallet|blade/.test(x[1]) ? '' : ' putter' : x[1].endsWith(k) ? '' : ' ' + k);
+  const gearFor = (f, t) => kinds.flatMap(k => LOCKER[k][1].filter(x => x[3] === f && x[4] === t).map(x => [k, x]));
+  const dress = () => SCENE.look(Object.fromEntries(kinds.map(k => [k, wearing(k)[2]])));
+  function earn() { // gear added later for something already reached
+    award(); let n = 0; for (const k of kinds) for (const x of LOCKER[k][1]) if (!has(k, x) && (S.got[x[3]] || 0) > x[4]) { S.owned[itemKey(k, x[0])] = 1; S.fresh.push(itemKey(k, x[0])); n++; } if (n) save();
   }
+  const hexOf = v => '#' + v.toString(16).padStart(6, '0');
   function swatch(k, v) {
-    if (k === 'ball') return `<i class="sw" style="background:radial-gradient(circle at 34% 30%,#fff9,#fff0 42%),linear-gradient(${v[0]} 44%,${v[2]} 44% 55%,${v[0]} 55%)"></i>`; const hex = '#' + (typeof v === 'number' ? v : v[0] || 0).toString(16).padStart(6, '0');
-    if (k === 'trail') return `<i class="sw tr" style="background:${v === 'rainbow' ? 'linear-gradient(90deg,#ff5a4a,#ffd23e,#58d68d,#5ab8ff,#b58cff)' : hex}"></i>`;
-    return `<svg class="sw pt" viewBox="0 0 44 44"><path d="M22 20L36 2" stroke="${hex}" stroke-width="3"/><path d="${v[1] ? 'M4 20h36v6H34v12H26v-7H18v7H10V26H4z' : 'M4 22h36v9H4z'}" fill="${hex}"/></svg>`;
+    if (k === 'ball') return `<i class="sw" style="background:radial-gradient(circle at 34% 30%,#fff9,#fff0 42%),linear-gradient(${v[0]} 44%,${v[2]} 44% 55%,${v[0]} 55%)"></i>`;
+    if (k === 'trail') return `<i class="sw tr" style="background:${v === 'rainbow' ? 'linear-gradient(90deg,#ff5a4a,#ffd23e,#58d68d,#5ab8ff,#b58cff)' : v === 'fire' ? 'linear-gradient(90deg,#ff2a00,#ff9a00,#ffd23e)' : hexOf(v)}"></i>`;
+    if (k === 'flag') return `<svg class="sw pt" viewBox="0 0 44 44"><path d="M9 3V43" stroke="#7d857f" stroke-width="2.5"/>${v === 'check' ? Array.from({ length: 24 }, (_, i) => `<path fill="${(i % 6 + (i / 6 | 0)) % 2 ? '#fff' : '#111'}" d="M${10 + i % 6 * 5} ${4 + (i / 6 | 0) * 5}h5v5h-5z"/>`).join('') : `<path d="M10 4H40V24H10z" fill="${hexOf(v)}" stroke="#0003"/>`}</svg>`;
+    if (k === 'grip') return `<svg class="sw pt" viewBox="0 0 44 44"><path d="M8 38L14 31" stroke="#9aa4aa" stroke-width="3"/><path d="M14 31L36 6" stroke="#0005" stroke-width="11" stroke-linecap="round"/><path d="M14 31L36 6" stroke="${hexOf(v)}" stroke-width="9" stroke-linecap="round"/><path d="M14 31L36 6" stroke="#0004" stroke-width="9" stroke-dasharray="1 4"/></svg>`;
+    const C = { h: hexOf(v[0]), a: hexOf(v[2] || 0x1b1f23), d: '#14171a', w: '#fff' }, d = o => 'M' + o.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join('L') + 'Z'; // the head from above, face at the top
+    return `<svg class="sw hd" viewBox="-70 -8 140 ${v[1] === 'croquet' ? 160 : 112}">${SCENE.HEADS[v[1]].parts.map(([m, o, h, , hole]) => `<path fill-rule="evenodd" d="${d(o)}${hole ? d(hole) : ''}" fill="${C[m]}" ${h > 4 ? 'stroke="#0006" stroke-width="1.5"' : ''}/>`).join('')}</svg>`;
   }
+  let shelf = 'putter';
   function locker() {
-    earn(); const fresh = S.fresh.slice(); S.fresh = []; save();
-    sheet(`<h2>Locker</h2><p>Earn new looks as you play. They change nothing about how the ball rolls.</p>${kinds.map(k => `<h3>${LOCKER[k][0]}</h3><div class="lk">${LOCKER[k][1].map(x => { const mine = has(k, x), [a, b] = x[4] ? x[4]() : [0, 0]; return `<button data-k="${k}" data-i="${x[0]}" ${mine ? '' : 'disabled'} aria-pressed="${mine && S.look[k] === x[0]}">${swatch(k, x[2])}<b>${x[1]}</b><span>${mine ? fresh.includes(itemKey(k, x[0])) ? 'New' : S.look[k] === x[0] ? 'In use' : 'Yours' : `${x[3]}${b > 1 ? ` (${Math.min(a, b)} so far)` : ''}`}</span></button>`; }).join('')}</div>`).join('')}<div class="acts"></div>`, [['Close', () => { closeSheet(); menu(); }, 1]]);
-    for (const b of $('card').querySelectorAll('[data-k]')) b.onclick = () => { S.look[b.dataset.k] = b.dataset.i; save(); dress(); for (const o of $('card').querySelectorAll(`[data-k=${b.dataset.k}]:not([disabled])`)) { const on = o === b; o.setAttribute('aria-pressed', on); o.querySelector('span').textContent = on ? 'In use' : 'Yours'; } };
+    earn(); const fresh = S.fresh, k = shelf, [name, list] = LOCKER[k], count = q => LOCKER[q][1].filter(x => has(q, x)).length;
+    sheet(`<h2>Locker</h2><p>New looks, earned from achievements. They change nothing about how the ball rolls.</p><div class="chips sh">${kinds.map(q => `<button data-s="${q}" aria-checked="${q === k}" role="radio">${LOCKER[q][0]}${fresh.some(f => f.startsWith(q + '.')) ? '<i></i>' : ''}</button>`).join('')}</div><p class="small">${count(k)} of ${list.length} ${name.toLowerCase()} earned</p>
+      <div class="lk">${list.map(x => { const mine = has(k, x); return `<button data-i="${x[0]}" ${mine ? '' : 'disabled'} aria-pressed="${wearing(k) === x}">${swatch(k, x[2])}<b>${x[1]}</b><span>${mine ? wearing(k) === x ? 'In use' : fresh.includes(itemKey(k, x[0])) ? 'New' : 'Yours' : FEATS[x[3]][3](FEATS[x[3]][1][x[4]])}</span></button>`; }).join('')}</div><div class="acts"></div>`, [['Close', () => { closeSheet(); menu(); }, 1], ['Achievements', featSheet]]);
+    S.fresh = fresh.filter(f => !f.startsWith(k + '.')); save();
+    for (const b of $('card').querySelectorAll('[data-s]')) b.onclick = () => { shelf = b.dataset.s; locker(); };
+    for (const b of $('card').querySelectorAll('[data-i]')) b.onclick = () => { S.look[k] = b.dataset.i; save(); dress(); for (const o of $('card').querySelectorAll('[data-i]:not([disabled])')) { const on = o === b; o.setAttribute('aria-pressed', on); o.querySelector('span').textContent = on ? 'In use' : 'Yours'; } };
   }
 
   /* ---------- the leaderboard for Today's five and the tournament (only in the app, which has a server to ask) ---------- */
@@ -760,7 +859,7 @@
       for (const b of $('card').querySelectorAll('[data-t]')) b.onclick = () => set(+b.dataset.t); set(25);
     }
   }
-  function sheet(html, acts) { $('card').innerHTML = html; buttons($('card').querySelector('.acts'), acts); $('sheet').hidden = false; $('sheet').scrollTop = 0; const f = $('card').querySelector('.acts button'); if (f) f.focus({ preventScroll: true }); }
+  function sheet(html, acts) { $('card').innerHTML = html; buttons($('card').querySelector('.acts'), acts); $('sheet').hidden = false; $('sheet').scrollTop = $('card').scrollTop = 0; const f = $('card').querySelector('.acts button'); if (f) f.focus({ preventScroll: true }); }
   function closeSheet() { $('sheet').hidden = true; }
 
   function home() {
@@ -773,7 +872,7 @@
     for (const b of $('levels').children) b.setAttribute('aria-checked', b.dataset.l === levelKey()); $('lvNote').textContent = level().note;
     $('dailySub').textContent = d ? (d.done >= 5 ? `Done in ${tot}, ${dl}. Back tomorrow` : `Carry on, hole ${Math.min(5, (d.done > d.i ? d.done : d.i) + 1)}, ${dl}`) : S.streak && S.lastDone === yesterday() ? `${S.streak} day streak. Keep it going` : 'Same for everyone, on Normal';
     earn(); const owned = Object.keys(S.owned).length + kinds.length, all = sum(kinds.map(k => LOCKER[k][1].length)), news = S.duels.find(d => d.news), turn = S.duels.find(d => !duelDone(d)), run = S.press.run, top = S.press.best[S.level];
-    $('lockSub').textContent = S.fresh.length ? `${S.fresh.length} new to try` : `${owned} of ${all} earned`; $('lockBtn').classList.toggle('hot', !!S.fresh.length);
+    $('lockSub').textContent = S.fresh.length ? `${S.fresh.length} new` : `${owned} of ${all}`; $('featSub').textContent = S.gotNew.length ? `${S.gotNew.length} new` : `${featCount()} of ${featTotal}`; $('featBtn').classList.toggle('hot', !!S.gotNew.length); $('lockBtn').classList.toggle('hot', !!S.fresh.length);
     $('duelBtn').hidden = !LB; $('duelSub').textContent = news ? `${news.them[news.them.length - 1].name} has played` : turn ? turn.foe && !turn.rd ? `${turn.foe.name} is waiting` : 'Carry on your match' : 'Challenge a friend'; $('duelBtn').classList.toggle('hot', !!news || !!(turn && turn.foe));
     $('pressSub').textContent = run && run.n ? `Carry on: ${run.n} in a row` : top ? `Best: ${top} in a row` : 'This one to win';
     const w = weekend(), t = tourOf(w.key), n = tourNext(t), c = k => TR.COURSES[TR.tourCourse(k)].name;
@@ -782,10 +881,10 @@
     $('nineSub').textContent = S.nine && S.nine.done < 9 ? `Carry on, hole ${Math.min(9, (S.nine.done > S.nine.i ? S.nine.done : S.nine.i) + 1)}, ${(LEVELS[S.nine.level] || LEVELS.normal).name}` : 'Six courses';
     $('bowlSub').textContent = S.bowl ? `Carry on, frame ${TR.bowlScore(S.bowl.rolls).findIndex(f => !f.over) + 1}, ${LEVELS[S.bowl.level].name}` : S.bowls[S.level] != null ? `Your ${level().name} best: ${S.bowls[S.level]}` : 'Five frames';
     $('trickSub').textContent = `${stars} of ${TR.TRICKS.length * 3} stars`; $('strokeOpt').textContent = S.stroke === 'true' ? 'Stroke: back and through' : 'Stroke: pull and release'; $('soundOpt').textContent = S.sound ? 'Sound on' : 'Sound off';
-    $('stats').textContent = S.st.holes ? `${Math.round(S.st.one / S.st.holes * 100)}% one putts` : 'Stats and tips';
+    $('stats').textContent = S.st.holes ? `${Math.round(S.st.one / S.st.holes * 100)}% one putts` : 'And tips';
   }
   const first = f => () => { wake(); if (!S.seen) { S.seen = 1; save(); help(f); } else f(); };
-  $('dailyBtn').onclick = first(startDaily); $('tourBtn').onclick = first(tourSheet); $('carBtn').onclick = first(careerSheet); $('duelBtn').onclick = () => { wake(); duelSheet(); }; $('pressBtn').onclick = first(pressSheet); $('lockBtn').onclick = locker; $('statBtn').onclick = () => statsSheet(); $('nineBtn').onclick = first(nineSheet); $('trickBtn').onclick = first(trickSheet); $('pracBtn').onclick = first(pracSheet); $('bowlBtn').onclick = first(() => startBowl(false));
+  $('dailyBtn').onclick = first(startDaily); $('tourBtn').onclick = first(tourSheet); $('carBtn').onclick = first(careerSheet); $('duelBtn').onclick = () => { wake(); duelSheet(); }; $('pressBtn').onclick = first(pressSheet); $('lockBtn').onclick = () => { shelf = (S.fresh[0] || 'putter.').split('.')[0]; locker(); }; $('featBtn').onclick = featSheet; $('statBtn').onclick = () => statsSheet(); $('nineBtn').onclick = first(nineSheet); $('trickBtn').onclick = first(trickSheet); $('pracBtn').onclick = first(pracSheet); $('bowlBtn').onclick = first(() => startBowl(false));
   $('levels').onclick = e => { const l = e.target.dataset.l; if (l) { S.level = l; save(); menu(); } };
   $('strokeOpt').onclick = () => { S.stroke = S.stroke === 'true' ? 'simple' : 'true'; save(); menu(); }; $('soundOpt').onclick = () => { S.sound = S.sound ? 0 : 1; save(); wake(); menu(); };
   // The ? button opens the guide at the step you are on.

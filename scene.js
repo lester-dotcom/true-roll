@@ -172,13 +172,38 @@ const SCENE = (() => {
   pole.position.y = 1.0; const cloth = new T.Mesh(new T.PlaneGeometry(0.5, 0.34, 10, 4), new T.MeshLambertMaterial({ color: 0xd4212c, emissive: 0x5a0a10, side: T.DoubleSide, transparent: true }));
   cloth.position.y = 1.9; flag.add(pole, cloth); scene.add(flag);
   const cp = cloth.geometry.attributes.position, cp0 = Array.from(cp.array);
-  const putter = new T.Group(), steel = new T.MeshPhongMaterial({ color: 0x9aa4aa, shininess: 80, specular: 0xffffff }), head = steel.clone();
-  const wings = [];
-  { const box = (w, h, d, m, x, y, z) => { const b = new T.Mesh(new T.BoxGeometry(w, h, d), m); b.position.set(x, y, z); putter.add(b); return b; };
-    box(0.118, 0.026, 0.012, head, 0, 0.017, 0); box(0.118, 0.012, 0.03, head, 0, 0.01, -0.02); box(0.004, 0.0126, 0.03, new T.MeshBasicMaterial({ color: 0xffffff }), 0, 0.0105, -0.02);
-    wings.push(box(0.022, 0.016, 0.075, head, -0.048, 0.011, -0.05), box(0.022, 0.016, 0.075, head, 0.048, 0.011, -0.05), box(0.118, 0.014, 0.014, head, 0, 0.011, -0.088)); // only on a mallet
-    const sh = new T.Mesh(new T.CylinderGeometry(0.0055, 0.0045, 0.86, 8), steel); sh.position.set(0.19, 0.44, -0.012); sh.rotation.z = -0.35; putter.add(sh);
-    const gp = new T.Mesh(new T.CylinderGeometry(0.014, 0.011, 0.26, 8), new T.MeshLambertMaterial({ color: 0x1c2024 })); gp.position.set(0.355, 0.9, -0.012); gp.rotation.z = -0.35; putter.add(gp); }
+  const putter = new T.Group(), steel = new T.MeshPhongMaterial({ color: 0x9aa4aa, shininess: 80, specular: 0xffffff }), head = steel.clone(); // steel: only copied from
+  // Putter heads, drawn from above in millimetres: x across the face, y back from it. Each part is [material, outline, height, base, hole].
+  // h is the metal that flashes with the backswing, a the accent, d dark, w white. shaft is how far the shaft stands from the usual heel position.
+  const box2 = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], flip = o => o.map(([x, y]) => [-x, y]).reverse(), arc = (x, y, rx, ry, a0 = 0, a1 = 360, n = 28) => Array.from({ length: n + 1 }, (_, i) => { const a = (a0 + (a1 - a0) * i / n) * Math.PI / 180; return [x + rx * Math.cos(a), y + ry * Math.sin(a)]; });
+  const face = ['h', box2(-59, 0, 59, 11), 25, 3], both = (m, o, h, b) => [[m, o, h, b], [m, flip(o), h, b]], line = (y0, y1, z, w = 1.6) => ['w', box2(-w, y0, w, y1), 0.8, z];
+  const HEADS = {
+    blade: { parts: [face, ['h', box2(-59, 10, 59, 30), 9, 3], ...both('h', [[-59, 10], [-40, 10], [-44, 26], [-59, 26]], 17, 3), line(11, 30, 11.6)] },
+    wide: { parts: [face, ['h', [[-59, 10], [59, 10], [59, 38], [52, 46], [-52, 46], [-59, 38]], 12, 3], ...both('d', box2(-33, 11, -31, 46), 0.8, 14.6), ...both('d', box2(-17, 11, -15, 46), 0.8, 14.6), line(11, 46, 14.6)] },
+    half: { parts: [face, ['h', [[-59, 10], [59, 10], ...arc(0, 14, 59, 46, 0, 180)], 13, 3], ['a', arc(0, 14, 43, 33, 0, 180), 1.2, 15], line(12, 58, 16)] },
+    fang: { parts: [face, ['h', [[-59, 10], [59, 10], [60, 84], [44, 84], [27, 38], [-27, 38], [-44, 84], [-60, 84]], 14, 3], ...both('a', [[-55, 14], [-46, 14], [-49, 78], [-56, 78]], 0.8, 16.6), ...[-9, 0, 9].map(x => ['w', arc(x, 23, 2, 2, 0, 360, 10), 0.8, 16.6])] },
+    twin: { parts: [face, ['h', box2(-59, 10, 59, 22), 12, 3], ['h', [[-25, 12], [25, 12], ...arc(0, 78, 25, 25, 0, 180)], 12, 3], ...both('h', [[-59, 12], [-47, 12], [-50, 88], [-59, 88]], 12, 3), ['w', arc(0, 34, 20, 20), 1, 14.6], ['w', arc(0, 77, 20, 20), 1, 14.6]] },
+    spider: { parts: [face, ...both('h', [[-59, 8], [-48, 8], [-55, 34], [-50, 52], [-60, 58], [-67, 36]], 13, 3), ...both('h', arc(-50, 66, 14, 14), 20, 1), ['h', box2(-26, 66, 26, 80), 13, 3], ['h', [[-44, 10], [44, 10], [30, 36], [46, 64], [30, 74], [-30, 74], [-46, 64], [-30, 36]], 11, 3], ['a', [[-36, 12], [36, 12], [24, 36], [36, 60], [26, 66], [-26, 66], [-36, 60], [-24, 36]], 2, 13], line(12, 66, 14.6), ...both('d', arc(-50, 66, 7, 7, 0, 360, 14), 0.8, 20.6)] },
+    arrow: { parts: [face, ['h', [[-59, 10], [59, 10], [6, 92], [-6, 92]], 12, 3, [[-24, 24], [0, 62], [24, 24]]], ['a', [[-9, 78], [9, 78], [4, 92], [-4, 92]], 1, 14.6], line(62, 78, 14.6)] },
+    halo: { parts: [face, ['h', arc(0, 52, 45, 45), 12, 3, arc(0, 52, 27, 27).reverse()], ...both('h', [[-59, 10], [-20, 10], [-38, 30]], 12, 3), line(80, 96, 14.6)] },
+    centre: { shaft: -0.037, parts: [['h', [[-52, 0], [52, 0], ...arc(52, 7, 7, 7, -90, 90, 8), [52, 14], [-52, 14], ...arc(-52, 7, 7, 7, 90, 270, 8)], 21, 3], ['h', arc(0, 7, 11, 11), 25, 3], ['d', box2(-1, 0, 1, 14), 0.8, 24.6]] },
+    iron: { shaft: 0.012, parts: [['h', [[-56, 0], [56, 0], [58, 8], [-50, 8]], 28, 3], ['h', arc(52, 4, 7, 7), 40, 3]] },
+    croquet: { shaft: -0.037, parts: [['h', box2(-26, -4, 26, 146), 44, 2], ['a', box2(-27, 6, 27, 16), 46, 1], ['a', box2(-27, 126, 27, 136), 46, 1], line(20, 122, 46, 2)] }
+  };
+  const accent = new T.MeshPhongMaterial({ color: 0x1b1f23, shininess: 30, specular: 0x333333 }), dark = new T.MeshLambertMaterial({ color: 0x14171a }), white = new T.MeshBasicMaterial({ color: 0xffffff }), shaftM = steel.clone(), gripM = new T.MeshLambertMaterial({ color: 0x1c2024 });
+  const headG = new T.Group(), shaftG = new T.Group(); putter.add(headG, shaftG); let headNow = '';
+  function build(shape) {
+    if (shape === headNow) return; headNow = shape; while (headG.children.length) { headG.children[0].geometry.dispose(); headG.remove(headG.children[0]); } const M = { h: head, a: accent, d: dark, w: white };
+    for (const [m, o, h, base, hole] of HEADS[shape].parts) {
+      const s = new T.Shape(o.map(([x, y]) => new T.Vector2(x / 1000, y / 1000))), big = h > 4, e = big ? 0.0012 : 0; if (hole) s.holes.push(new T.Path(hole.map(([x, y]) => new T.Vector2(x / 1000, y / 1000))));
+      const g = new T.ExtrudeGeometry(s, { depth: h / 1000 - 2 * e, bevelEnabled: big, bevelThickness: e, bevelSize: 0.0009, bevelOffset: -0.0009, bevelSegments: 1, curveSegments: 1 }); g.rotateX(-Math.PI / 2); // up the page becomes away from the target
+      g.translate(0, base / 1000 + e, 0.006); headG.add(new T.Mesh(g, M[m]));
+    }
+    shaftG.position.x = HEADS[shape].shaft || 0;
+  }
+  { const sh = new T.Mesh(new T.CylinderGeometry(0.0055, 0.0045, 0.86, 8), shaftM); sh.position.set(0.19, 0.44, -0.012); sh.rotation.z = -0.35; shaftG.add(sh);
+    const gp = new T.Mesh(new T.CylinderGeometry(0.014, 0.011, 0.26, 8), gripM); gp.position.set(0.355, 0.9, -0.012); gp.rotation.z = -0.35; shaftG.add(gp); }
+  build('blade');
   const halo = new T.Mesh(new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), new T.ShaderMaterial({ transparent: true, depthWrite: false, depthTest: false, uniforms: { col: { value: new T.Color() }, a: { value: 0 } },
     vertexShader: 'varying vec2 v; void main(){ v = uv * 2. - 1.; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: 'varying vec2 v; uniform vec3 col; uniform float a; void main(){ float d = 1. - length(v); if (d < 0.) discard; gl_FragColor = vec4(col, d * d * a); }' }));
@@ -356,14 +381,18 @@ const SCENE = (() => {
     putter.position.set(x, gh(x, z) + 0.004 + back * back * 0.12, z); putter.rotation.set(0, a, 0);
   }
   // Looks only: none of these change how the ball rolls. trail 'rainbow' cycles through the colours.
-  let metal = 0x9aa4aa, rainbow = false;
-  function look({ ball, putter: p, trail }) {
+  let metal = 0x9aa4aa, cycle = '';
+  const check = document.createElement('canvas'); check.width = 8; check.height = 6; { const x = check.getContext('2d'); for (let i = 0; i < 48; i++) { x.fillStyle = (i % 8 + (i >> 3)) % 2 ? '#fff' : '#111'; x.fillRect(i % 8, i >> 3, 1, 1); } }
+  const checkT = new T.CanvasTexture(check); checkT.magFilter = checkT.minFilter = T.NearestFilter; checkT.generateMipmaps = false;
+  // putter: [metal, shape, accent, shaft colour]. flag: a colour, or 'check'.
+  function look({ ball, putter: p, trail, flag: f, grip }) {
     paint(ball); ballM.material.map.needsUpdate = true; ballM.material.emissive.set(ball[0]).multiplyScalar(0.42);
-    for (const m of [steel, head]) { if (p[0] === 0x9aa4aa) m.specular.set(0xffffff); else m.specular.set(p[0]).multiplyScalar(0.8); }
-    metal = p[0]; steel.color.set(p[0]); if (!cueCol) head.color.set(p[0]); for (const w of wings) w.visible = !!p[1];
-    rainbow = trail === 'rainbow'; if (!rainbow) traceR.material.uniforms.c.value.copy(col(trail));
+    build(p[1]); metal = p[0]; if (!cueCol) head.color.set(metal); accent.color.set(p[2] ?? 0x1b1f23); shaftM.color.set(p[3] ?? 0x9aa4aa);
+    for (const [m, v] of [[head, metal], [shaftM, p[3] ?? 0x9aa4aa]]) { if (v === 0x9aa4aa) m.specular.set(0xffffff); else m.specular.set(v).multiplyScalar(0.8); }
+    cycle = typeof trail === 'string' ? trail : ''; if (!cycle) traceR.material.uniforms.c.value.copy(col(trail)); gripM.color.set(grip);
+    const m = cloth.material, map = f === 'check' ? checkT : null; if (m.map !== map) { m.map = map; m.needsUpdate = true; } m.color.set(map ? 0xffffff : f); m.emissive.set(map ? 0x333333 : f).multiplyScalar(map ? 1 : 0.4);
   }
-  function dim(on) { for (const m of [steel, head]) { m.transparent = on; m.opacity = on ? 0.35 : 1; m.needsUpdate = true; } } // letting go now would cancel the putt
+  function dim(on) { for (const m of [shaftM, head, accent, dark, white]) { m.transparent = on; m.opacity = on ? 0.35 : 1; m.needsUpdate = true; } } // letting go now would cancel the putt
   let cueCol = null, flash = 0; // flash: 1 as the colour changes, fading to 0
   function cue(c = null) { // a colour for the putter head, or none for plain steel
     if (c === cueCol) return; flash = c ? 1 : 0; cueCol = c;
@@ -395,9 +424,9 @@ const SCENE = (() => {
       const k = t; for (let i = 0; i < segs.length; i++) { const s = segs[i]; let f = (s[4] * k + i * 0.37) % 1; if (f < 0) f += 1; if (Math.abs(s[4]) < 0.03) f = 0.5; f = (f - 0.5) * 0.6; const x = s[0] + s[2] * f, z = s[1] + s[3] * f; bpA[i * 3] = x; bpA[i * 3 + 1] = gh(x, z) + 0.012; bpA[i * 3 + 2] = z; } bg.attributes.position.needsUpdate = true;
     }
     flash = Math.max(0, flash - dt * 2.5); head.emissiveIntensity = 0.55 + flash; halo.visible = !!cueCol; halo.material.uniforms.a.value = 0.5 + flash; { const w = still ? 0 : flash * 0.45; halo.scale.set(0.34 + w, 1, 0.24 + w); }
-    if (rainbow && traceR.visible) traceR.material.uniforms.c.value.setHSL(t * 0.25 % 1, 0.9, 0.62);
+    if (cycle && traceR.visible) { const c = traceR.material.uniforms.c.value; if (cycle === 'fire') c.setHSL(0.045 + 0.045 * Math.sin(t * 9), 1, 0.55); else c.setHSL(t * 0.25 % 1, 0.9, 0.62); }
     if (!still) poolT.offset.x = t * 0.03 % 1; ripple = Math.min(1, ripple + dt * 1.3); ring.visible = ripple < 1; ring.scale.setScalar(0.03 + ripple * 0.22); ring.material.opacity = 1 - ripple;
     R.render(scene, cam);
   }
-  return { cam, load, render, placeBall, lineBall, pin, setPutter, cue, dim, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, potR, ghostR, ghost, look, setTable, drawTable, splash, size: () => [W, H] };
+  return { cam, load, render, placeBall, lineBall, pin, setPutter, cue, dim, setGrid, feet, project, pick, gh, aimR, traceR, idealR, lastR, potR, ghostR, ghost, look, HEADS, setTable, drawTable, splash, size: () => [W, H] };
 })();
