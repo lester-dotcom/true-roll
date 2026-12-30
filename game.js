@@ -648,7 +648,7 @@
     greens: ['Regular', [30, 60, 200, 500], () => S.st.holes, n => `Play ${n} greens`],
     days: ['Every day', [3, 7, 30], () => S.topStreak, n => `Play Today's five ${n} days running`],
     pro: ['No help needed', [9, 45, 90], () => A.pro, n => `Play ${n} greens on Pro`],
-    courses: ['Well travelled', [3, 6, 7], () => Object.keys(A.courses).length, n => n === 7 ? 'Finish nine greens on all seven courses' : `Finish nine greens on ${n} courses`],
+    courses: ['Well travelled', [3, 6, 7], () => Object.keys(A.courses).length, n => n === 7 ? 'Finish nine greens on all seven courses' : `Finish nine greens on ${n === 3 ? 'three' : 'six'} courses`],
     stars: ['Show off', [10, 15, 40, 80, 126], starCount, n => `Earn ${n} trick shot stars`],
     bowl: ['Pin splitter', [75, 100, 125, 150], () => Math.max(0, ...Object.values(S.bowls)), n => n === 150 ? 'Bowl a perfect 150' : `Score ${n} at bowling`],
     wins: ['Trophy cabinet', [1, 5, 15], () => S.car ? S.car.wins : 0, n => n === 1 ? 'Win a career event' : `Win ${n} career events`],
