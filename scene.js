@@ -26,7 +26,7 @@ const SCENE = (() => {
     sun: { value: new T.Vector3() }, lit: { value: col(0xffffff) }, fogC: { value: col(0xffffff) }, grass: { value: col(0) }, rough: { value: col(0) },
     base: { value: 10 }, sh: { value: [new T.Vector3(), new T.Vector3(), new T.Vector3()] }, sand: { value: [new T.Vector3(), new T.Vector3()] },
     hole: { value: new T.Vector2() }, ball: { value: new T.Vector3() }, pole: { value: 1 }, mow: { value: new T.Vector2(1, 0) }, grid: { value: 0 }, sandc: { value: col(0xeed9a8) }, lakec: { value: col(0) }, lake: { value: new T.Vector4(1, 0, 900, 0) }, time: { value: 0 }, gdir: { value: new T.Vector2(0, 1) }, feet: { value: new T.Vector3(0, 0, 0) },
-    night: { value: 0 }, fl: { value: [0, 1, 2, 3].map(() => new T.Vector2(1, 0)) }, glowB: { value: col(0) }, glowF: { value: col(0) }
+    night: { value: 0 }, fl: { value: [0, 1, 2, 3].map(() => new T.Vector2(1, 0)) }, glowB: { value: col(0) }, glowF: { value: col(0) }, sp: { value: [0, 1, 2, 3, 4, 5].map(() => new T.Vector4()) }, sd2: { value: [0, 1, 2, 3, 4, 5].map(() => new T.Vector2(1, 0)) }
   };
   const N = 230, geo = new T.BufferGeometry(), pos = new Float32Array((N + 1) ** 2 * 3), gr = new Float32Array((N + 1) ** 2 * 2), idx = [];
   const spread = u => 13 * u + 72 * Math.pow(u, 5);
@@ -38,7 +38,7 @@ const SCENE = (() => {
       void main(){ p=position; s=sl; vec4 m=modelViewMatrix*vec4(position,1.); dist=-m.z; gl_Position=projectionMatrix*m; }`,
     fragmentShader: `precision highp float;
       varying vec3 p; varying vec2 s; varying float dist;
-      uniform vec3 sun,lit,fogC,grass,rough,ball,feet,sandc,lakec; uniform vec4 lake; uniform float base,pole,grid,time,night; uniform vec2 fl[4]; uniform vec3 glowB,glowF; uniform vec3 sh[3]; uniform vec3 sand[2]; uniform vec2 hole,mow,gdir;
+      uniform vec3 sun,lit,fogC,grass,rough,ball,feet,sandc,lakec; uniform vec4 lake; uniform float base,pole,grid,time,night; uniform vec2 fl[4]; uniform vec4 sp[6]; uniform vec2 sd2[6]; uniform vec3 glowB,glowF; uniform vec3 sh[3]; uniform vec3 sand[2]; uniform vec2 hole,mow,gdir;
       float hash(vec2 q){ q=fract(q*vec2(123.34,456.21)); q+=dot(q,q+45.32); return fract(q.x*q.y); }
       float ns(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
       float band(float x,float w){ float a=abs(fract(x)-.5)-.25; return smoothstep(-w,w,a); }
@@ -69,7 +69,8 @@ const SCENE = (() => {
         if(ball.z>.5){ shade=max(shade,.75*cap(q,ball.xy,sd,.03*ta,.019,.006+px)); shade=max(shade,.5*(1.-smoothstep(.006,.034,length(q-ball.xy)))); }
         shade=max(shade,pole*.45*cap(q,hole,sd,2.1*ta,.008,.006+px)*min(1.,.016/(px+.008))); }
         c*=mix(vec3(.60,.70,.78),lit,.0)*.42+lit*.6*pow(dif,1.15)*(1.-shade);
-        if(night>.5){ c*=mix(vec3(.13,.13,.24),vec3(.8,.84,.92),1.-smoothstep(base*.75,base+17.,length(q))); // pools of light, then the dark
+        if(night>.5){ float li=0.; for(int i=0;i<6;i++){ vec2 v=q-sp[i].xy; float a=dot(v,sd2[i])/sp[i].w, b=dot(v,vec2(-sd2[i].y,sd2[i].x))/sp[i].z, d=length(vec2(a,b)); li+=(1.-smoothstep(.72,1.04,d))*(.86+.3*(1.-d))+.1*exp(-d*d*.45); } li=1.-exp(-li*1.5); // each floodlight throws a spot on the green, stretched away from its tower
+          c*=mix(vec3(.05,.05,.11),vec3(.24,.27,.4),1.-smoothstep(base*.8,base+12.,length(q)))+li*vec3(.96,.95,.9);
           float tube=abs(e-.8), an=.5+.5*sin(th*3.+time*.25); vec3 nc=mix(vec3(1.,.12,.6),vec3(.05,.9,1.),an); c+=nc*(.22*exp(-tube*3.2)+.95*(1.-smoothstep(.02+px*.5,.05+px*1.2,tube))); // a neon tube round the fringe
           vec2 bv=q-ball.xy; c+=glowB*(.42*exp(-dot(bv,bv)*110.)+.13*exp(-dot(bv,bv)*9.)); c+=glowF*pole*.3*exp(-hd*hd*5.); }
         // the edge of the cup
@@ -172,6 +173,11 @@ const SCENE = (() => {
   /* ---------- the Night course: floodlights, a city on the skyline, neon ---------- */
   const glowC = document.createElement('canvas'); glowC.width = glowC.height = 64; { const x = glowC.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(0.18, '#999'); g.addColorStop(0.5, '#2a2a2a'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }
   const glowT = new T.CanvasTexture(glowC), shine = (c, w, h, o = 1) => { const s = new T.Sprite(new T.SpriteMaterial({ map: glowT, color: c, opacity: o, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); s.scale.set(w, h, 1); return s; };
+  const beams = [0, 1, 2, 3, 4, 5].map(() => { const n = 28, g = new T.BufferGeometry(), ix = [], v = []; for (let i = 0; i <= n; i++) { v.push(0, 0); if (i < n) ix.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 2, i * 2 + 1, i * 2 + 3); } for (let i = 0; i < v.length; i++) v[i] = i % 2; g.setAttribute('position', new T.BufferAttribute(new Float32Array((n + 1) * 6), 3)); g.setAttribute('al', new T.Float32BufferAttribute(v, 1)); g.setIndex(ix);
+    const m = new T.Mesh(g, new T.ShaderMaterial({ transparent: true, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, vertexShader: 'attribute float al; varying float a; void main(){ a=al; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }', fragmentShader: 'varying float a; void main(){ gl_FragColor=vec4(.8,.88,1.,.13*pow(1.-a,1.6)+.012*(1.-a)); }' })); m.frustumCulled = false; return m; });
+  function beam(i, tx, ty, tz, x, z, dx, dz, w, l) { // from the lamp to the edge of its spot
+    const A = beams[i].geometry.attributes.position; for (let k = 0; k <= 28; k++) { const a = k / 28 * 6.2832, u = Math.cos(a) * l * 0.95, v = Math.sin(a) * w * 0.95, px = x + dx * u - dz * v, pz = z + dz * u + dx * v; A.setXYZ(k * 2, tx - dz * Math.sin(a) * 1.4, ty + Math.cos(a) * 0.7, tz + dx * Math.sin(a) * 1.4); A.setXYZ(k * 2 + 1, px, gh(px, pz) + 0.02, pz); } A.needsUpdate = true;
+  }
   const city = new T.Group(); city.visible = false; scene.add(city); const towers = [];
   { const lc = document.createElement('canvas'); lc.width = 128; lc.height = 64; const x = lc.getContext('2d'); x.fillStyle = '#20242c'; x.fillRect(0, 0, 128, 64); for (let i = 0; i < 8; i++) { x.fillStyle = '#fff'; x.beginPath(); x.arc(16 + i % 4 * 32, 16 + (i >> 2) * 32, 12.5, 0, 7); x.fill(); }
     const lamp = new T.MeshBasicMaterial({ map: new T.CanvasTexture(lc) }), mast = new T.MeshBasicMaterial({ color: 0x343a4c });
@@ -179,7 +185,7 @@ const SCENE = (() => {
     const r = TR.rng(21), wc = document.createElement('canvas'); wc.width = 64; wc.height = 256; const y = wc.getContext('2d'); y.fillStyle = '#12132a'; y.fillRect(0, 0, 64, 256);
     for (let i = 0; i < 8; i++) for (let j = 0; j < 32; j++) { if (r() < 0.55) continue; y.globalAlpha = 0.45 + r() * 0.55; y.fillStyle = ['#ffd58a', '#ffe9bf', '#8fd4ff', '#ff7ac0'][Math.floor(r() * 4)]; y.fillRect(i * 8 + 2, j * 8 + 2, 4, 4); }
     const n = 84, B = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new T.MeshBasicMaterial({ map: new T.CanvasTexture(wc) }), n), m = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(); B.frustumCulled = false;
-    for (let i = 0; i < n; i++) { const a = i / n * 6.283 + r() * 0.05, d = 125 + r() * 45, h = 12 + r() * r() * 42, w = 6 + r() * 6; q.setFromEuler(new T.Euler(0, -a + (r() - 0.5) * 0.5, 0)); m.compose(new T.Vector3(Math.cos(a) * d, -4, Math.sin(a) * d), q, new T.Vector3(w, h, w)); B.setMatrixAt(i, m); B.setColorAt(i, c.setHSL(0.6 + r() * 0.28, 0.35, 0.62 + r() * 0.2)); } city.add(B); }
+    for (let i = 0; i < n; i++) { const a = i / n * 6.283 + r() * 0.05, d = 125 + r() * 45, h = 12 + r() * r() * 42, w = 6 + r() * 6; q.setFromEuler(new T.Euler(0, -a + (r() - 0.5) * 0.5, 0)); m.compose(new T.Vector3(Math.cos(a) * d, -4, Math.sin(a) * d), q, new T.Vector3(w, h, w)); B.setMatrixAt(i, m); B.setColorAt(i, c.setHSL(0.6 + r() * 0.28, 0.35, 0.62 + r() * 0.2)); } city.add(B, ...beams); }
 
   /* ---------- ball, cup, flag, putter ---------- */
   const bc = document.createElement('canvas'); bc.width = 256; bc.height = 128;
@@ -380,7 +386,10 @@ const SCENE = (() => {
     for (let i = 0; i < 2; i++) { const b = g.bunkers[i]; U.sand.value[i].set(b ? b.x : 0, b ? b.z : 0, b ? b.r : 0); }
     U.hole.value.set(g.noHole ? 900 : g.hole.x, g.hole.z); cup.visible = !g.noHole; bare = !!g.noHole; U.mow.value.set(Math.cos(g.mow), Math.sin(g.mow));
     city.visible = !!L.night; U.night.value = L.night ? 1 : 0; hemi.intensity = L.night ? 0.5 : 0.62; hemi.color.set(L.night ? 0xb9b4ff : 0xdfefff); hemi.groundColor.set(L.night ? 0x5a2f6a : 0x4a6a3a); dress();
-    if (L.night) { const a0 = Math.atan2(s.z, s.x), d = g.base + 17; towers.forEach((w, i) => { const a = a0 + i * Math.PI / 4, x = Math.cos(a) * d, z = Math.sin(a) * d; w.position.set(x, gh(x, z), z); w.rotation.y = Math.atan2(-x, -z); if (i % 2 === 0) U.fl.value[i / 2].set(x, z); }); }
+    if (L.night) { const a0 = Math.atan2(s.z, s.x), d = g.base + 17; towers.forEach((w, i) => { const a = a0 + i * Math.PI / 4, x = Math.cos(a) * d, z = Math.sin(a) * d; w.position.set(x, gh(x, z), z); w.rotation.y = Math.atan2(-x, -z); if (i % 2 === 0) U.fl.value[i / 2].set(x, z); });
+      const r = TR.rng(g.seed + 7); for (let i = 0; i < 6; i++) { // the first spot is always on the hole, the others are spread round the green
+        const a = a0 + (i + r() * 0.5) * 1.2566, x = i ? Math.cos(a) * g.base * 0.58 : g.hole.x, z = i ? Math.sin(a) * g.base * 0.58 : g.hole.z, w = towers[i ? (Math.round((a - a0) / (Math.PI / 4)) + 1) % 8 : 0].position, l = Math.hypot(x - w.x, z - w.z), dx = (x - w.x) / l, dz = (z - w.z) / l, R = i ? 2.5 + r() * 0.8 : 2.3, L2 = R * (1 + l * 0.018);
+        U.sp.value[i].set(x, z, R, L2); U.sd2.value[i].set(dx, dz); beam(i, w.x, w.y + 9, w.z, x, z, dx, dz, R, L2); } }
     const o = [0, 0]; let k = 0, m = 0;
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
       const x = spread(i / N * 2 - 1), z = spread(j / N * 2 - 1); TR.grad(g, x, z, o); let y = gh(x, z); for (const b of g.bunkers) { const d = 1 - Math.hypot(x - b.x, z - b.z) / b.r; if (d > 0) y -= 0.5 * Math.min(1, d * 1.8); }
