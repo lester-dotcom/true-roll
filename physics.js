@@ -332,7 +332,8 @@ const TR = (() => {
     { name: 'Snow and ice', note: 'Glassy and lightning fast. Barely touch it, and allow for miles of break.', look: 4, base: [9.5, 11.5], speed: [13, 14], tilt: [0.01, 0.022], n: 3, wide: [2.6, 4.6], bump: [0.025, 0.055], dip: 0.5, tier: 0.15, step: [0.16, 0.24], sand: 0, pit: [1.8, 2.8] },
     { name: 'Jungle', note: 'Thick, damp and slow, with lots of little lumps. Give it a proper hit.', look: 5, base: [9.5, 11.5], speed: [6.5, 7.5], tilt: [0.006, 0.018], n: 8, wide: [1.4, 2.6], bump: [0.05, 0.1], dip: 0.5, tier: 0.2, step: [0.18, 0.3], sand: 2, pit: [1.6, 2.4] },
     { name: 'Volcano', note: 'Wild ridges and craters beside a lake of lava.', look: 6, base: [10, 12.5], speed: [10, 11], tilt: [0.006, 0.018], n: 8, wide: [1.6, 3.2], bump: [0.07, 0.13], dip: 0.65, tier: 0.4, step: [0.25, 0.4], sand: 3, pit: [1.8, 2.8] },
-    { name: 'Desert', note: 'Quick greens on two levels. Find the right shelf.', look: 7, base: [10, 12], speed: [11, 12], tilt: [0.004, 0.012], n: 2, wide: [2.2, 4], bump: [0.02, 0.05], dip: 0.5, tier: 1, step: [0.32, 0.5], sand: 3, pit: [2, 3] }
+    { name: 'Desert', note: 'Quick greens on two levels. Find the right shelf.', look: 7, base: [10, 12], speed: [11, 12], tilt: [0.004, 0.012], n: 2, wide: [2.2, 4], bump: [0.02, 0.05], dip: 0.5, tier: 1, step: [0.32, 0.5], sand: 3, pit: [2, 3] },
+    { name: 'Night', note: 'Quick greens under the floodlights, with long swinging slopes.', look: 8, base: [10, 12], speed: [10.5, 11.5], tilt: [0.008, 0.02], n: 4, wide: [2.4, 4.6], bump: [0.035, 0.08], dip: 0.5, tier: 0.3, step: [0.2, 0.34], sand: 2, pit: [1.6, 2.4] }
   ];
   function makeGreen(seed, o = {}) {
     const K = COURSES[o.course || 0], r = rng(seed), rr = (a, b) => a + (b - a) * r(), of = p => rr(p[0], p[1]), ang = rr(0, 6.283), t = of(K.tilt);
@@ -402,7 +403,8 @@ const TR = (() => {
   }
 
   // The weekend tournament: key is the Friday as yyyymmdd, round is 1 to 3. A different course each week, the same greens for everyone.
-  const tourCourse = key => Math.floor(Date.UTC(Math.floor(key / 1e4), Math.floor(key / 100) % 100 - 1, key % 100) / 6048e5) % COURSES.length;
+  // Six courses took turns until Night joined on Friday 8 January 2027, so weeks already played or shown keep their course. Adding another needs a new date in the same way.
+  const tourCourse = key => { const w = d => Math.floor(Date.UTC(Math.floor(d / 1e4), Math.floor(d / 100) % 100 - 1, d % 100) / 6048e5), n = w(key) - w(20270108); return n < 0 ? w(key) % 6 : (n + 6) % 7; };
   const tourSet = (key, round) => nineSet((key * 131 + round * 77171) >>> 0);
 
   /* ---------- trick shots ---------- */

@@ -586,7 +586,7 @@
 
   /* ---------- pressure putts ---------- */
   // One putt on each green, a little longer each time. Miss and the run is over.
-  const STAGES = [['your club match', 0], ['the Club Championship', 1], ['the County Final', 5], ['the National Final', 3], ['the Volcano Masters', 4], ['The True Roll Open', 2]];
+  const STAGES = [['your club match', 0], ['the Club Championship', 1], ['the County Final', 5], ['the National Final', 3], ['the Volcano Masters', 4], ['The True Roll Open', 2], ['the Midnight Final', 6]];
   const pressStage = n => STAGES[Math.floor(n / 5) % STAGES.length], pressFt = n => Math.min(10, 4 + n * 0.5), half = f => String(f).replace('.5', '½');
   function pressSheet() {
     const b = S.press.best, run = S.press.run;
@@ -624,7 +624,7 @@
   }
   function greenRun(n) { const a = S.ach; a.run = n === 1 ? a.run + 1 : 0; a.topRun = Math.max(a.topRun, a.run); a.tidy = n < 3 ? a.tidy + 1 : 0; a.topTidy = Math.max(a.topTidy, a.tidy); }
   function greenDone() { // every green finished in a scored round
-    const a = S.ach; greenRun(set.n); if (set.level === 'pro') a.pro++; if (set.list.length === 9 && set.i === 8) { a.courses[set.course || 0] = 1; const t = sum(set.scores); if (!a.nine || t < a.nine) a.nine = t; }
+    const a = S.ach; greenRun(set.n); if (set.level === 'pro') a.pro++; if (set.list.length === 9 && set.i === 8) { a.courses[set.course || 0] = 1; if (set.course === 6) a.night = (a.night || 0) + 1; const t = sum(set.scores); if (!a.nine || t < a.nine) a.nine = t; }
   }
   if (!S.ach) { // the first time: count what is already saved
     S.ach = { putts: 0, feet: 0, long: 0, bombs: 0, safe: 0, topSafe: 0, run: 0, topRun: 0, tidy: 0, topTidy: 0, pro: 0, nine: 0, bend: 0, lips: 0, week: S.cuts ? 2 : 0, courses: {} };
@@ -648,13 +648,14 @@
     greens: ['Regular', [30, 60, 200, 500], () => S.st.holes, n => `Play ${n} greens`],
     days: ['Every day', [3, 7, 30], () => S.topStreak, n => `Play Today's five ${n} days running`],
     pro: ['No help needed', [9, 45, 90], () => A.pro, n => `Play ${n} greens on Pro`],
-    courses: ['Well travelled', [3, 6], () => Object.keys(A.courses).length, n => n === 6 ? 'Finish nine greens on all six courses' : `Finish nine greens on ${n} courses`],
+    courses: ['Well travelled', [3, 6, 7], () => Object.keys(A.courses).length, n => n === 7 ? 'Finish nine greens on all seven courses' : `Finish nine greens on ${n} courses`],
     stars: ['Show off', [10, 15, 40, 80, 126], starCount, n => `Earn ${n} trick shot stars`],
     bowl: ['Pin splitter', [75, 100, 125, 150], () => Math.max(0, ...Object.values(S.bowls)), n => n === 150 ? 'Bowl a perfect 150' : `Score ${n} at bowling`],
     wins: ['Trophy cabinet', [1, 5, 15], () => S.car ? S.car.wins : 0, n => n === 1 ? 'Win a career event' : `Win ${n} career events`],
     tour: ['Moving up', [1, 2, 3, 4], () => S.car ? S.car.titles ? 4 : S.car.tour : 0, n => ['Reach the County tour', 'Reach the National tour', 'Reach the World tour', 'Become world champion'][n - 1]],
     week: ['Weekend warrior', [1, 2, 3], () => Math.max(A.week, S.cuts ? 2 : 0), n => ['Finish a tournament round', 'Make a tournament cut', 'Finish a tournament under par'][n - 1]],
-    duel: ['Bragging rights', [1, 5, 20], () => sum(S.duels.map(beaten)), n => n === 1 ? 'Win a head to head' : `Win ${n} head to heads`]
+    duel: ['Bragging rights', [1, 5, 20], () => sum(S.duels.map(beaten)), n => n === 1 ? 'Win a head to head' : `Win ${n} head to heads`],
+    night: ['Night owl', [1, 3, 10], () => A.night || 0, n => n === 1 ? 'Finish nine greens on the Night course' : `Finish the Night course ${n} times`]
   };
   const FEAT_IDS = Object.keys(FEATS), tiersOf = f => { const [, need, at, , low] = FEATS[f], v = at(); return need.filter(n => low ? v && v <= n : v >= n).length; };
   const featCount = () => sum(FEAT_IDS.map(f => S.got[f] || 0)), featTotal = sum(FEAT_IDS.map(f => FEATS[f][1].length));
@@ -689,7 +690,8 @@
       ['green', 'Racing green', [0x1f5a3a, 'half', 0xd9c88a], 'duel', 0],
       ['gold', 'Gold fang', [0xa8842f, 'fang', 0x5c430d], 'tour', 1],
       ['hickory', 'Hickory', [0x5b6166, 'iron', 0, 0x8a5a30], 'courses', 1],
-      ['croquet', 'Croquet mallet', [0xb98a52, 'croquet', 0xc8202b, 0xb98a52], 'stars', 3]
+      ['croquet', 'Croquet mallet', [0xb98a52, 'croquet', 0xc8202b, 0xb98a52], 'stars', 3],
+      ['neon', 'Neon mallet', [0x23282c, 'half', 0x19f0ff, 0xff2d9b, 1], 'night', 2]
     ]],
     ball: ['Balls', [
       ['white', 'White', ['#fff', '#e2e5e8', '#c8202b', '#12331f']],
@@ -705,7 +707,8 @@
       ['eight', 'Eight ball', ['#15181b', '#1d2125', '#15181b', '#fff'], 'bend', 1],
       ['night', 'Night', ['#22282e', '#343c44', '#7cc8f5', '#fff'], 'bowl', 1],
       ['lava', 'Lava', ['#2a1512', '#ff5a1f', '#ff5a1f', '#ffd23e'], 'week', 1],
-      ['gold', 'Gold', ['#e0b23c', '#c7982a', '#fff6d8', '#5c430d'], 'tour', 3]
+      ['gold', 'Gold', ['#e0b23c', '#c7982a', '#fff6d8', '#5c430d'], 'tour', 3],
+      ['neon', 'Neon', ['#a2f500', '#8adb00', '#ff2d9b', '#15181b', 1], 'night', 0]
     ]],
     trail: ['Trails', [
       ['chalk', 'Chalk', 0xffffff],
@@ -715,7 +718,8 @@
       ['lime', 'Lime', 0xc8ff4a, 'greens', 1],
       ['orange', 'Orange', 0xff9a3c, 'bowl', 2],
       ['fire', 'Fire', 'fire', 'long', 3],
-      ['rainbow', 'Rainbow', 'rainbow', 'press', 3]
+      ['rainbow', 'Rainbow', 'rainbow', 'press', 3],
+      ['neon', 'Neon', 'neon', 'night', 1]
     ]],
     flag: ['Flags', [
       ['red', 'Red', 0xd4212c],
@@ -743,7 +747,7 @@
   const hexOf = v => '#' + v.toString(16).padStart(6, '0');
   function swatch(k, v) {
     if (k === 'ball') return `<i class="sw" style="background:radial-gradient(circle at 34% 30%,#fff9,#fff0 42%),linear-gradient(${v[0]} 44%,${v[2]} 44% 55%,${v[0]} 55%)"></i>`;
-    if (k === 'trail') return `<i class="sw tr" style="background:${v === 'rainbow' ? 'linear-gradient(90deg,#ff5a4a,#ffd23e,#58d68d,#5ab8ff,#b58cff)' : v === 'fire' ? 'linear-gradient(90deg,#ff2a00,#ff9a00,#ffd23e)' : hexOf(v)}"></i>`;
+    if (k === 'trail') return `<i class="sw tr" style="background:${v === 'rainbow' ? 'linear-gradient(90deg,#ff5a4a,#ffd23e,#58d68d,#5ab8ff,#b58cff)' : v === 'neon' ? 'linear-gradient(90deg,#ff2d9b,#9a5cff,#19f0ff)' : v === 'fire' ? 'linear-gradient(90deg,#ff2a00,#ff9a00,#ffd23e)' : hexOf(v)}"></i>`;
     if (k === 'flag') return `<svg class="sw pt" viewBox="0 0 44 44"><path d="M9 3V43" stroke="#7d857f" stroke-width="2.5"/>${v === 'check' ? Array.from({ length: 24 }, (_, i) => `<path fill="${(i % 6 + (i / 6 | 0)) % 2 ? '#fff' : '#111'}" d="M${10 + i % 6 * 5} ${4 + (i / 6 | 0) * 5}h5v5h-5z"/>`).join('') : `<path d="M10 4H40V24H10z" fill="${hexOf(v)}" stroke="#0003"/>`}</svg>`;
     if (k === 'grip') return `<svg class="sw pt" viewBox="0 0 44 44"><path d="M8 38L14 31" stroke="#9aa4aa" stroke-width="3"/><path d="M14 31L36 6" stroke="#0005" stroke-width="11" stroke-linecap="round"/><path d="M14 31L36 6" stroke="${hexOf(v)}" stroke-width="9" stroke-linecap="round"/><path d="M14 31L36 6" stroke="#0004" stroke-width="9" stroke-dasharray="1 4"/></svg>`;
     const C = { h: hexOf(v[0]), a: hexOf(v[2] || 0x1b1f23), d: '#14171a', w: '#fff' }, d = o => 'M' + o.map(([x, y]) => x.toFixed(1) + ' ' + y.toFixed(1)).join('L') + 'Z'; // the head from above, face at the top
@@ -776,7 +780,7 @@
   async function lbDraw(el, k, msg = '') {
     if (!el) return; if (!LB) { el.hidden = true; return; } const tour = String(k)[0] === 'T', g = S.grp && !lbAll ? S.grp : '';
     const field = (id, label, val, max, btn) => `<label for="${id}">${label}</label><div class="ask"><input id="${id}" maxlength="${max}" value="${esc(val)}" autocomplete="off" autocapitalize="${id === 'lbGrp' ? 'characters' : 'words'}"><button id="${id}Ok">${btn}</button></div>`;
-    el.innerHTML = `<div class="lbh"><b>Leaderboard</b><div class="chips"><button id="lbE" aria-checked="${!g}" role="radio">Everyone</button><button id="lbG" aria-checked="${!!g}" role="radio">${S.grp ? esc(S.grp) : 'My group'}</button></div></div>${msg ? `<p class="bad">${esc(msg)}</p>` : ''}<div id="lbRows"><p>Loading</p></div><div id="lbAsk">${S.name ? '' : field('lbName', 'Add a nickname to join the board. Everyone can see it.', 16, 'Join')}</div>`;
+    el.innerHTML = `<div class="lbh"><b>Leaderboard</b><div class="chips"><button id="lbE" aria-checked="${!g}" role="radio">Everyone</button><button id="lbG" aria-checked="${!!g}" role="radio">${S.grp ? esc(S.grp) : 'My group'}</button></div></div>${msg ? `<p class="bad">${esc(msg)}</p>` : ''}<div id="lbRows"><p>Loading</p></div><div id="lbAsk">${S.name ? '' : field('lbName', 'Add a nickname to join the board. Everyone can see it.', '', 16, 'Join')}</div>`;
     const ask = $('lbAsk'), rows = $('lbRows');
     const wire = () => {
       if ($('lbNameOk')) $('lbNameOk').onclick = async () => { const v = $('lbName').value.trim(), old = S.name; if (!v) return; S.name = v; resend(); const bad = await flush(); if (bad) { S.name = bad === 'name' ? old : S.name; if (bad === 'group') S.grp = ''; save(); } lbDraw(el, k, bad ? `Please pick another ${bad}.` : ''); };
@@ -878,7 +882,7 @@
     const w = weekend(), t = tourOf(w.key), n = tourNext(t), c = k => TR.COURSES[TR.tourCourse(k)].name;
     $('tourSub').textContent = !w.open ? `From Friday: ${c(w.next)}` : !n ? `Finished on ${par(tourSum(t))}` : n > w.open ? `${par(tourSum(t))}. Round ${n} on ${DAYS[n - 1]}` : t.r[n - 1] ? `Round ${n}, hole ${tourAt(t.r[n - 1])}` : `Round ${n} open, ${c(w.key)}`;
     const k = S.car; if (k) settleEvent(k); $('carSub').textContent = !k ? 'Start on the Club circuit' : over(k) ? `${TOURS[k.tour].name}, season over` : k.rd ? `${TOURS[k.tour].ev[k.ev][0]}, hole ${tourAt(k.rd)}` : `Next: ${TOURS[k.tour].ev[k.ev][0]}`;
-    $('nineSub').textContent = S.nine && S.nine.done < 9 ? `Carry on, hole ${Math.min(9, (S.nine.done > S.nine.i ? S.nine.done : S.nine.i) + 1)}, ${(LEVELS[S.nine.level] || LEVELS.normal).name}` : 'Six courses';
+    $('nineSub').textContent = S.nine && S.nine.done < 9 ? `Carry on, hole ${Math.min(9, (S.nine.done > S.nine.i ? S.nine.done : S.nine.i) + 1)}, ${(LEVELS[S.nine.level] || LEVELS.normal).name}` : 'Seven courses';
     $('bowlSub').textContent = S.bowl ? `Carry on, frame ${TR.bowlScore(S.bowl.rolls).findIndex(f => !f.over) + 1}, ${LEVELS[S.bowl.level].name}` : S.bowls[S.level] != null ? `Your ${level().name} best: ${S.bowls[S.level]}` : 'Five frames';
     $('trickSub').textContent = `${stars} of ${TR.TRICKS.length * 3} stars`; $('strokeOpt').textContent = S.stroke === 'true' ? 'Stroke: back and through' : 'Stroke: pull and release'; $('soundOpt').textContent = S.sound ? 'Sound on' : 'Sound off';
     $('stats').textContent = S.st.holes ? `${Math.round(S.st.one / S.st.holes * 100)}% one putts` : 'And tips';

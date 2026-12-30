@@ -15,15 +15,18 @@ const SCENE = (() => {
     { sun: [0.7, 0.36, 0.6], lit: 0xfff6ea, top: 0x4f9bdc, low: 0xe8f3fa, grass: 0x78bcd2, rough: 0xf4f8fb, sand: 0xffffff, flora: 'snow', lake: [2.6, 26, 0x9fd3e6, 0.1], hills: [0xc4d6e4, 1.25, 0] },
     { sun: [0.45, 0.72, -0.5], lit: 0xfff3c4, top: 0x5fb0a8, low: 0xcfe6cf, grass: 0x3f8f34, rough: 0x24592a, sand: 0xc9a56b, flora: 'jungle', hills: [0x5f9a80, 0.9, 0] },
     { sun: [-0.78, 0.36, 0.5], lit: 0xffc79a, top: 0x3a2440, low: 0xf08a5a, grass: 0x5d8f3a, rough: 0x3b3435, sand: 0x1f1b1e, flora: 'ash', lake: [-0.6, 25, 0xff5a14, 1], hills: [0x4a3038, 1.1, 1] },
-    { sun: [0.8, 0.42, 0.42], lit: 0xffe6b8, top: 0x3f8fd6, low: 0xffe2bd, grass: 0x6aa83e, rough: 0xd9a868, sand: 0xf3dcae, flora: 'cactus', hills: [0xc98a5e, 0.75, 0] }
+    { sun: [0.8, 0.42, 0.42], lit: 0xffe6b8, top: 0x3f8fd6, low: 0xffe2bd, grass: 0x6aa83e, rough: 0xd9a868, sand: 0xf3dcae, flora: 'cactus', hills: [0xc98a5e, 0.75, 0] },
+    { sun: [-0.62, 0.44, 0.66], lit: 0xf4f7ff, top: 0x04050f, low: 0x2b1a4e, grass: 0x3f9a4a, rough: 0x23604a, sand: 0xd9d6e6, night: 1, tones: [0x1b4a4a, 0x24406a, 0x3c2f70, 0x1a5240, 0x542f70] }
   ];
+  const NEON = { ball: ['#a2f500', '#8adb00', '#ff2d9b', '#15181b', 1], flag: { 0xd4212c: 0xff2d9b, 0x1f3f8f: 0x3a7bff, 0x1b1f23: 0x9a5cff, 0xe0a81f: 0xffc21a }, pole: 0x19f0ff }; // how things look on the Night course
   const col = h => new T.Color(h), gh = (x, z) => green ? TR.height(green, x, z) * VE : 0, top = (x, z) => green ? gh(x, z) + TR.surface(green, x, z) - TR.height(green, x, z) : 0; // gh is the grass, top is whatever the ball would be sitting on
 
   /* ---------- ground ---------- */
   const U = {
     sun: { value: new T.Vector3() }, lit: { value: col(0xffffff) }, fogC: { value: col(0xffffff) }, grass: { value: col(0) }, rough: { value: col(0) },
     base: { value: 10 }, sh: { value: [new T.Vector3(), new T.Vector3(), new T.Vector3()] }, sand: { value: [new T.Vector3(), new T.Vector3()] },
-    hole: { value: new T.Vector2() }, ball: { value: new T.Vector3() }, pole: { value: 1 }, mow: { value: new T.Vector2(1, 0) }, grid: { value: 0 }, sandc: { value: col(0xeed9a8) }, lakec: { value: col(0) }, lake: { value: new T.Vector4(1, 0, 900, 0) }, time: { value: 0 }, gdir: { value: new T.Vector2(0, 1) }, feet: { value: new T.Vector3(0, 0, 0) }
+    hole: { value: new T.Vector2() }, ball: { value: new T.Vector3() }, pole: { value: 1 }, mow: { value: new T.Vector2(1, 0) }, grid: { value: 0 }, sandc: { value: col(0xeed9a8) }, lakec: { value: col(0) }, lake: { value: new T.Vector4(1, 0, 900, 0) }, time: { value: 0 }, gdir: { value: new T.Vector2(0, 1) }, feet: { value: new T.Vector3(0, 0, 0) },
+    night: { value: 0 }, fl: { value: [0, 1, 2, 3].map(() => new T.Vector2(1, 0)) }, glowB: { value: col(0) }, glowF: { value: col(0) }
   };
   const N = 230, geo = new T.BufferGeometry(), pos = new Float32Array((N + 1) ** 2 * 3), gr = new Float32Array((N + 1) ** 2 * 2), idx = [];
   const spread = u => 13 * u + 72 * Math.pow(u, 5);
@@ -35,7 +38,7 @@ const SCENE = (() => {
       void main(){ p=position; s=sl; vec4 m=modelViewMatrix*vec4(position,1.); dist=-m.z; gl_Position=projectionMatrix*m; }`,
     fragmentShader: `precision highp float;
       varying vec3 p; varying vec2 s; varying float dist;
-      uniform vec3 sun,lit,fogC,grass,rough,ball,feet,sandc,lakec; uniform vec4 lake; uniform float base,pole,grid,time; uniform vec3 sh[3]; uniform vec3 sand[2]; uniform vec2 hole,mow,gdir;
+      uniform vec3 sun,lit,fogC,grass,rough,ball,feet,sandc,lakec; uniform vec4 lake; uniform float base,pole,grid,time,night; uniform vec2 fl[4]; uniform vec3 glowB,glowF; uniform vec3 sh[3]; uniform vec3 sand[2]; uniform vec2 hole,mow,gdir;
       float hash(vec2 q){ q=fract(q*vec2(123.34,456.21)); q+=dot(q,q+45.32); return fract(q.x*q.y); }
       float ns(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
       float band(float x,float w){ float a=abs(fract(x)-.5)-.25; return smoothstep(-w,w,a); }
@@ -59,9 +62,16 @@ const SCENE = (() => {
         float kx=${(VE * 2.5).toFixed(2)}*mix(1.,.45,rt); vec3 n=normalize(vec3(-s.x*kx,1.,-s.y*kx));
         float dif=max(dot(n,sun),0.)/sun.y; dif=dif<.7?.7*(.45+.55*dif/.7):dif; dif=min(dif,1.45);
         vec2 sd=-normalize(sun.xz); float ta=length(sun.xz)/sun.y, shade=0.;
+        if(night>.5){ // four floodlights, so four faint shadows
+          for(int i=0;i<4;i++){ if(ball.z>.5){ vec2 v=ball.xy-fl[i]; float l=length(v); shade+=.26*cap(q,ball.xy,v/l,.03*l/9.,.018,.006+px); } vec2 v=hole-fl[i]; float l=length(v); shade+=pole*.17*cap(q,hole,v/l,2.1*l/9.,.008,.008+px)*min(1.,.016/(px+.008)); }
+          if(ball.z>.5) shade=max(shade,.5*(1.-smoothstep(.006,.034,length(q-ball.xy)))); shade=min(shade,.75);
+        } else {
         if(ball.z>.5){ shade=max(shade,.75*cap(q,ball.xy,sd,.03*ta,.019,.006+px)); shade=max(shade,.5*(1.-smoothstep(.006,.034,length(q-ball.xy)))); }
-        shade=max(shade,pole*.45*cap(q,hole,sd,2.1*ta,.008,.006+px)*min(1.,.016/(px+.008)));
+        shade=max(shade,pole*.45*cap(q,hole,sd,2.1*ta,.008,.006+px)*min(1.,.016/(px+.008))); }
         c*=mix(vec3(.60,.70,.78),lit,.0)*.42+lit*.6*pow(dif,1.15)*(1.-shade);
+        if(night>.5){ c*=mix(vec3(.13,.13,.24),vec3(.8,.84,.92),1.-smoothstep(base*.75,base+17.,length(q))); // pools of light, then the dark
+          float tube=abs(e-.8), an=.5+.5*sin(th*3.+time*.25); vec3 nc=mix(vec3(1.,.12,.6),vec3(.05,.9,1.),an); c+=nc*(.22*exp(-tube*3.2)+.95*(1.-smoothstep(.02+px*.5,.05+px*1.2,tube))); // a neon tube round the fringe
+          vec2 bv=q-ball.xy; c+=glowB*(.42*exp(-dot(bv,bv)*110.)+.13*exp(-dot(bv,bv)*9.)); c+=glowF*pole*.3*exp(-hd*hd*5.); }
         // the edge of the cup
         c=mix(c,vec3(.93),(1.-smoothstep(.0,.0045+px*.6,hd-${TR.HOLE_R}))*.6);
         if(feet.z>0.){ float r=length(q-feet.xy); c=mix(c,vec3(1.,.85,.25),.8*feet.z*(1.-smoothstep(.012+px,.02+px*2.,abs(r-.32)))); }
@@ -79,14 +89,17 @@ const SCENE = (() => {
   ground.frustumCulled = false; scene.add(ground);
 
   /* ---------- sky ---------- */
-  const SU = { top: { value: col(0) }, low: { value: col(0) }, sun: U.sun, lit: U.lit };
+  const SU = { night: U.night, top: { value: col(0) }, low: { value: col(0) }, sun: U.sun, lit: U.lit };
   const sky = new T.Mesh(new T.SphereGeometry(300, 24, 16), new T.ShaderMaterial({
     uniforms: SU, side: T.BackSide, depthWrite: false,
     vertexShader: `varying vec3 d; void main(){ d=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `precision highp float; varying vec3 d; uniform vec3 top,low,sun,lit;
+    fragmentShader: `precision highp float; varying vec3 d; uniform vec3 top,low,sun,lit; uniform float night;
       float hash(vec2 q){ q=fract(q*vec2(123.34,456.21)); q+=dot(q,q+45.32); return fract(q.x*q.y); }
       float ns(vec2 q){ vec2 i=floor(q),f=fract(q); f=f*f*(3.-2.*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x),mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x),f.y); }
       void main(){ vec3 n=normalize(d); float y=max(n.y,0.); vec3 c=mix(low,top,pow(min(y*2.1,1.),.6));
+        if(night>.5){ vec2 g=vec2(atan(n.z,n.x)*28.,n.y*44.), id=floor(g), f=fract(g)-.5; float s=hash(id+7.); vec2 o=vec2(hash(id+1.3),hash(id+4.1))*.6-.3;
+          c+=vec3(.85,.9,1.)*step(.82,s)*(1.-smoothstep(.02,.11,length(f-o)))*(s-.8)*5.*smoothstep(.04,.3,y);
+          vec3 md=normalize(vec3(.55,.5,.67)); float m=dot(n,md); c+=vec3(.95,.93,.82)*smoothstep(.99885,.9991,m)*(.82+.18*ns(n.xy*60.))+vec3(.3,.3,.5)*pow(max(m,0.),90.)*.5; gl_FragColor=vec4(c,1.); return; }
         vec2 u=n.xz/(y+.16)*1.7; float f=ns(u)*.55+ns(u*2.3)*.28+ns(u*5.1)*.17; c=mix(c,vec3(1.),smoothstep(.52,.8,f)*.8*smoothstep(.02,.2,y));
         c+=lit*.35*pow(max(dot(n,sun),0.),24.); gl_FragColor=vec4(c,1.); }` }));
   sky.renderOrder = -1; scene.add(sky);
@@ -141,7 +154,7 @@ const SCENE = (() => {
   function plant(g) {
     glow.visible = false; if (LOOKS[g.look].flora) { landscape(g, LOOKS[g.look]); return; }
     const r = TR.rng(g.seed + 99), m = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(); let n = 0;
-    const tones = [0x2f6b34, 0x3d7d38, 0x275c36, 0x5a8a35, 0x1f5133];
+    const tones = LOOKS[g.look].tones || [0x2f6b34, 0x3d7d38, 0x275c36, 0x5a8a35, 0x1f5133];
     for (let i = 0; i < NT; i++) {
       const a = r() * 6.283, d = 33 + Math.pow(r(), 0.8) * 42, x = Math.cos(a) * d, z = Math.sin(a) * d, s = 1.3 + r() * 1.5, y = gh(x, z), tall = r() < 0.35;
       m.compose(new T.Vector3(x, y + s * 0.5, z), q, new T.Vector3(1, s * 1.6, 1)); trunks.setMatrixAt(i, m);
@@ -155,6 +168,18 @@ const SCENE = (() => {
     leaves.count = n; trunks.count = NT; cones.count = hills.count = 0; trunks.material.color.set(0x5b4330);
     leaves.instanceMatrix.needsUpdate = trunks.instanceMatrix.needsUpdate = leaves.instanceColor.needsUpdate = true;
   }
+
+  /* ---------- the Night course: floodlights, a city on the skyline, neon ---------- */
+  const glowC = document.createElement('canvas'); glowC.width = glowC.height = 64; { const x = glowC.getContext('2d'), g = x.createRadialGradient(32, 32, 0, 32, 32, 32); g.addColorStop(0, '#fff'); g.addColorStop(0.18, '#999'); g.addColorStop(0.5, '#2a2a2a'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 64, 64); }
+  const glowT = new T.CanvasTexture(glowC), shine = (c, w, h, o = 1) => { const s = new T.Sprite(new T.SpriteMaterial({ map: glowT, color: c, opacity: o, transparent: true, depthWrite: false, blending: T.AdditiveBlending })); s.scale.set(w, h, 1); return s; };
+  const city = new T.Group(); city.visible = false; scene.add(city); const towers = [];
+  { const lc = document.createElement('canvas'); lc.width = 128; lc.height = 64; const x = lc.getContext('2d'); x.fillStyle = '#20242c'; x.fillRect(0, 0, 128, 64); for (let i = 0; i < 8; i++) { x.fillStyle = '#fff'; x.beginPath(); x.arc(16 + i % 4 * 32, 16 + (i >> 2) * 32, 12.5, 0, 7); x.fill(); }
+    const lamp = new T.MeshBasicMaterial({ map: new T.CanvasTexture(lc) }), mast = new T.MeshBasicMaterial({ color: 0x343a4c });
+    for (let i = 0; i < 8; i++) { const g = new T.Group(), m = new T.Mesh(new T.CylinderGeometry(0.09, 0.17, 9, 8), mast), p = new T.Mesh(new T.PlaneGeometry(3.4, 1.7), lamp), b = new T.Mesh(new T.BoxGeometry(3.6, 1.9, 0.25), mast), s = shine(0xdfe8ff, 9, 7.5, 0.7); m.position.y = 4.5; p.position.set(0, 9, 0.3); b.position.set(0, 9, 0.1); p.rotation.x = b.rotation.x = 0.35; s.position.set(0, 9, 0.6); g.add(m, b, p, s); city.add(g); towers.push(g); }
+    const r = TR.rng(21), wc = document.createElement('canvas'); wc.width = 64; wc.height = 256; const y = wc.getContext('2d'); y.fillStyle = '#12132a'; y.fillRect(0, 0, 64, 256);
+    for (let i = 0; i < 8; i++) for (let j = 0; j < 32; j++) { if (r() < 0.55) continue; y.globalAlpha = 0.45 + r() * 0.55; y.fillStyle = ['#ffd58a', '#ffe9bf', '#8fd4ff', '#ff7ac0'][Math.floor(r() * 4)]; y.fillRect(i * 8 + 2, j * 8 + 2, 4, 4); }
+    const n = 84, B = new T.InstancedMesh(new T.BoxGeometry(1, 1, 1).translate(0, 0.5, 0), new T.MeshBasicMaterial({ map: new T.CanvasTexture(wc) }), n), m = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(); B.frustumCulled = false;
+    for (let i = 0; i < n; i++) { const a = i / n * 6.283 + r() * 0.05, d = 125 + r() * 45, h = 12 + r() * r() * 42, w = 6 + r() * 6; q.setFromEuler(new T.Euler(0, -a + (r() - 0.5) * 0.5, 0)); m.compose(new T.Vector3(Math.cos(a) * d, -4, Math.sin(a) * d), q, new T.Vector3(w, h, w)); B.setMatrixAt(i, m); B.setColorAt(i, c.setHSL(0.6 + r() * 0.28, 0.35, 0.62 + r() * 0.2)); } city.add(B); }
 
   /* ---------- ball, cup, flag, putter ---------- */
   const bc = document.createElement('canvas'); bc.width = 256; bc.height = 128;
@@ -171,6 +196,7 @@ const SCENE = (() => {
   const flag = new T.Group(), pole = new T.Mesh(new T.CylinderGeometry(0.009, 0.009, 2.2, 8), new T.MeshLambertMaterial({ color: 0xffffff, emissive: 0x777755, transparent: true }));
   pole.position.y = 1.0; const cloth = new T.Mesh(new T.PlaneGeometry(0.5, 0.34, 10, 4), new T.MeshLambertMaterial({ color: 0xd4212c, emissive: 0x5a0a10, side: T.DoubleSide, transparent: true }));
   cloth.position.y = 1.9; flag.add(pole, cloth); scene.add(flag);
+  const poleS = shine(NEON.pole, 0.34, 2.9, 0.5), clothS = shine(0xff2d9b, 1.5, 1.2, 0.5); poleS.position.y = 1; clothS.position.set(0.25, 1.88, 0); poleS.visible = clothS.visible = false; flag.add(poleS, clothS);
   const cp = cloth.geometry.attributes.position, cp0 = Array.from(cp.array);
   const putter = new T.Group(), steel = new T.MeshPhongMaterial({ color: 0x9aa4aa, shininess: 80, specular: 0xffffff }), head = steel.clone(); // steel: only copied from
   // Putter heads, drawn from above in millimetres: x across the face, y back from it. Each part is [material, outline, height, base, hole].
@@ -353,6 +379,8 @@ const SCENE = (() => {
     U.base.value = g.base; for (let i = 0; i < 3; i++) { const c = g.shape[i] || [0, 0, 0]; U.sh.value[i].set(c[0], c[1], c[2]); }
     for (let i = 0; i < 2; i++) { const b = g.bunkers[i]; U.sand.value[i].set(b ? b.x : 0, b ? b.z : 0, b ? b.r : 0); }
     U.hole.value.set(g.noHole ? 900 : g.hole.x, g.hole.z); cup.visible = !g.noHole; bare = !!g.noHole; U.mow.value.set(Math.cos(g.mow), Math.sin(g.mow));
+    city.visible = !!L.night; U.night.value = L.night ? 1 : 0; hemi.intensity = L.night ? 0.5 : 0.62; hemi.color.set(L.night ? 0xb9b4ff : 0xdfefff); hemi.groundColor.set(L.night ? 0x5a2f6a : 0x4a6a3a); dress();
+    if (L.night) { const a0 = Math.atan2(s.z, s.x), d = g.base + 17; towers.forEach((w, i) => { const a = a0 + i * Math.PI / 4, x = Math.cos(a) * d, z = Math.sin(a) * d; w.position.set(x, gh(x, z), z); w.rotation.y = Math.atan2(-x, -z); if (i % 2 === 0) U.fl.value[i / 2].set(x, z); }); }
     const o = [0, 0]; let k = 0, m = 0;
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
       const x = spread(i / N * 2 - 1), z = spread(j / N * 2 - 1); TR.grad(g, x, z, o); let y = gh(x, z); for (const b of g.bunkers) { const d = 1 - Math.hypot(x - b.x, z - b.z) / b.r; if (d > 0) y -= 0.5 * Math.min(1, d * 1.8); }
@@ -385,12 +413,18 @@ const SCENE = (() => {
   const check = document.createElement('canvas'); check.width = 8; check.height = 6; { const x = check.getContext('2d'); for (let i = 0; i < 48; i++) { x.fillStyle = (i % 8 + (i >> 3)) % 2 ? '#fff' : '#111'; x.fillRect(i % 8, i >> 3, 1, 1); } }
   const checkT = new T.CanvasTexture(check); checkT.magFilter = checkT.minFilter = T.NearestFilter; checkT.generateMipmaps = false;
   // putter: [metal, shape, accent, shaft colour]. flag: a colour, or 'check'.
-  function look({ ball, putter: p, trail, flag: f, grip }) {
-    paint(ball); ballM.material.map.needsUpdate = true; ballM.material.emissive.set(ball[0]).multiplyScalar(0.42);
-    build(p[1]); metal = p[0]; if (!cueCol) head.color.set(metal); accent.color.set(p[2] ?? 0x1b1f23); shaftM.color.set(p[3] ?? 0x9aa4aa);
+  let worn = null;
+  function dress() { // the ball, flag and stick, which change on the Night course: a white ball turns neon, and the flag and stick light up
+    if (!worn) return; const { ball: own, flag: f } = worn, dark = U.night.value > 0, ball = dark && own[0] === '#fff' ? NEON.ball : own, neon = !!ball[4], m = cloth.material, map = f === 'check' ? checkT : null, fc = dark && NEON.flag[f] || f;
+    paint(ball); ballM.material.map.needsUpdate = true; ballM.material.emissive.set(ball[0]).multiplyScalar(neon ? 0.75 : 0.42); U.glowB.value.set(neon ? ball[0] : 0);
+    if (m.map !== map) { m.map = map; m.needsUpdate = true; } m.color.set(map ? 0xffffff : fc); m.emissive.set(map ? dark ? 0x777777 : 0x333333 : fc).multiplyScalar(map ? 1 : dark ? 0.85 : 0.4);
+    pole.material.color.set(dark ? NEON.pole : 0xffffff); pole.material.emissive.set(dark ? NEON.pole : 0x777755); poleS.visible = clothS.visible = dark; clothS.material.color.set(map ? 0xffffff : fc); U.glowF.value.set(NEON.pole);
+  }
+  function look(w) {
+    worn = w; dress(); const { putter: p, trail, grip } = w;
+    build(p[1]); metal = p[0]; if (!cueCol) head.color.set(metal); accent.color.set(p[2] ?? 0x1b1f23); accent.emissive.set(p[4] ? p[2] : 0).multiplyScalar(0.7); shaftM.color.set(p[3] ?? 0x9aa4aa);
     for (const [m, v] of [[head, metal], [shaftM, p[3] ?? 0x9aa4aa]]) { if (v === 0x9aa4aa) m.specular.set(0xffffff); else m.specular.set(v).multiplyScalar(0.8); }
     cycle = typeof trail === 'string' ? trail : ''; if (!cycle) traceR.material.uniforms.c.value.copy(col(trail)); gripM.color.set(grip);
-    const m = cloth.material, map = f === 'check' ? checkT : null; if (m.map !== map) { m.map = map; m.needsUpdate = true; } m.color.set(map ? 0xffffff : f); m.emissive.set(map ? 0x333333 : f).multiplyScalar(map ? 1 : 0.4);
   }
   function dim(on) { for (const m of [shaftM, head, accent, dark, white]) { m.transparent = on; m.opacity = on ? 0.35 : 1; m.needsUpdate = true; } } // letting go now would cancel the putt
   let cueCol = null, flash = 0; // flash: 1 as the colour changes, fading to 0
@@ -415,7 +449,7 @@ const SCENE = (() => {
   }
   const still = matchMedia('(prefers-reduced-motion:reduce)').matches;
   function render(dt) {
-    t += dt; U.time.value = still ? 0 : t % 1000; lift += (liftTo - lift) * Math.min(1, dt * 5); flag.position.y = cup.position.y + lift * 1.6; pole.material.opacity = cloth.material.opacity = 1 - lift; flag.visible = lift < 0.97 && !bare; U.pole.value = bare ? 0 : 1 - lift;
+    t += dt; U.time.value = still ? 0 : t % 1000; lift += (liftTo - lift) * Math.min(1, dt * 5); flag.position.y = cup.position.y + lift * 1.6; pole.material.opacity = cloth.material.opacity = 1 - lift; poleS.material.opacity = clothS.material.opacity = 0.5 * (1 - lift); flag.visible = lift < 0.97 && !bare; U.pole.value = bare ? 0 : 1 - lift;
     if (flag.visible) {
       flag.rotation.y = 0.6 + (still ? 0 : Math.sin(t * 0.5) * 0.15);
       for (let i = 0; i < cp.count; i++) { const x = cp0[i * 3] + 0.25, k = still ? 0 : t * 5; cp.setXYZ(i, x + 0.01, cp0[i * 3 + 1] - x * x * 0.25, Math.sin(x * 11 - k) * 0.09 * x * 2); } cp.needsUpdate = true;
@@ -424,7 +458,7 @@ const SCENE = (() => {
       const k = t; for (let i = 0; i < segs.length; i++) { const s = segs[i]; let f = (s[4] * k + i * 0.37) % 1; if (f < 0) f += 1; if (Math.abs(s[4]) < 0.03) f = 0.5; f = (f - 0.5) * 0.6; const x = s[0] + s[2] * f, z = s[1] + s[3] * f; bpA[i * 3] = x; bpA[i * 3 + 1] = gh(x, z) + 0.012; bpA[i * 3 + 2] = z; } bg.attributes.position.needsUpdate = true;
     }
     flash = Math.max(0, flash - dt * 2.5); head.emissiveIntensity = 0.55 + flash; halo.visible = !!cueCol; halo.material.uniforms.a.value = 0.5 + flash; { const w = still ? 0 : flash * 0.45; halo.scale.set(0.34 + w, 1, 0.24 + w); }
-    if (cycle && traceR.visible) { const c = traceR.material.uniforms.c.value; if (cycle === 'fire') c.setHSL(0.045 + 0.045 * Math.sin(t * 9), 1, 0.55); else c.setHSL(t * 0.25 % 1, 0.9, 0.62); }
+    if (cycle && traceR.visible) { const c = traceR.material.uniforms.c.value; if (cycle === 'fire') c.setHSL(0.045 + 0.045 * Math.sin(t * 9), 1, 0.55); else if (cycle === 'neon') c.setHSL(0.7 + 0.2 * Math.sin(t * 3), 1, 0.62); else c.setHSL(t * 0.25 % 1, 0.9, 0.62); }
     if (!still) poolT.offset.x = t * 0.03 % 1; ripple = Math.min(1, ripple + dt * 1.3); ring.visible = ripple < 1; ring.scale.setScalar(0.03 + ripple * 0.22); ring.material.opacity = 1 - ripple;
     R.render(scene, cam);
   }
